@@ -172,9 +172,9 @@ Checkboxes are ticked as work lands.
 - [x] `feat(persistence): add SQLite schema migrations`
 - [x] `feat(persistence): add SQLite report repository`
 - [x] `feat(reports): add save report use case with insights and action items`
-- [ ] `feat(reports): resolve deletion targets (entity named in report, this conversation)`
-- [ ] `feat(cli): add strict deletion confirmation (exact report list, typed confirm, expiry)`
+- [x] `feat(reports): resolve deletion targets (entity named in report, this conversation)`
 - [ ] `feat(reports): hard-delete confirmed reports with ownership enforcement`
+- [ ] `feat(cli): add strict deletion confirmation (exact report list, typed confirm, expiry)`
 
 ### M7: Observability
 - [ ] `feat(observability): add structured JSON logging with trace_id`
