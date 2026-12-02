@@ -1,5 +1,15 @@
 """Analytics context: the semantic layer and turning questions into safe queries."""
 
+from retail_agent.domain.analytics.query import (
+    DateRange,
+    Filter,
+    FilterOp,
+    InvalidQuerySpecError,
+    OrderBy,
+    QuerySpec,
+    RelativeRange,
+    TimeWindow,
+)
 from retail_agent.domain.analytics.semantic import (
     ColumnRef,
     Dimension,
@@ -13,11 +23,19 @@ from retail_agent.domain.analytics.semantic import (
 
 __all__ = [
     "ColumnRef",
+    "DateRange",
     "Dimension",
     "DimensionKind",
     "Entity",
+    "Filter",
+    "FilterOp",
+    "InvalidQuerySpecError",
     "Join",
     "Metric",
     "MetricKind",
+    "OrderBy",
+    "QuerySpec",
+    "RelativeRange",
     "TimeGrain",
+    "TimeWindow",
 ]
