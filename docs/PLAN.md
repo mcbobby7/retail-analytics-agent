@@ -147,7 +147,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(bigquery): add SafeQueryRunner with dry run, byte cap, timeout and row cap`
 - [x] `feat(sql): add fallback SQL validator (select-only, table allowlist, PII, aggregate-only, scope injection)`
 - [x] `feat(privacy): mask PII and pseudonymize user IDs in results before they reach the LLM`
-- [ ] `feat(privacy): suppress result groups below the minimum size`
+- ~~`feat(privacy): suppress result groups below the minimum size`~~ Dropped: small groups are already hidden inside the query (the compiler's `HAVING COUNT(DISTINCT user_id) >= @min_group_size` from M2), and custom SQL can't touch demographics at all. Filtering afterwards wouldn't work anyway, because a result doesn't say how many people are behind each row.
 - [ ] `feat(bigquery): add cached schema introspection`
 - [ ] `test(integration): add BigQuery smoke tests skipped without credentials`
 
