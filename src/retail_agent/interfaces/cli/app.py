@@ -62,7 +62,7 @@ def main(
         return show_startup_error(console, error, debug=args.debug)
 
     loop = ChatLoop(app.agent, AgentSession(user), console, debug=args.debug)
-    ReportCommands(loop, app.save_report, app.reports).install()
+    ReportCommands(loop, app.save_report, app.reports, app.delete_reports).install()
     loop.run()
     return 0
 

@@ -12,6 +12,7 @@ from retail_agent.application.agent.graph import AnalyticsAgent
 from retail_agent.application.agent.tools import AnalyticsTools
 from retail_agent.application.budget import BudgetedLLM
 from retail_agent.application.ports import ReportRepository
+from retail_agent.application.reports.delete_reports import DeleteReports
 from retail_agent.application.reports.save_report import SaveReport
 from retail_agent.domain.analytics import SemanticModel
 from retail_agent.domain.privacy import PrivacyPolicy, Pseudonymizer, ResultMasker
@@ -47,6 +48,7 @@ class App:
     llm: BudgetedLLM
     reports: ReportRepository
     save_report: SaveReport
+    delete_reports: DeleteReports
 
 
 def load_config(settings: Settings) -> Config:
@@ -99,4 +101,5 @@ def build_app(settings: Settings) -> App:
         llm=llm,
         reports=reports,
         save_report=SaveReport(llm=llm, repository=reports),
+        delete_reports=DeleteReports(reports),
     )

@@ -174,7 +174,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(reports): add save report use case with insights and action items`
 - [x] `feat(reports): resolve deletion targets (entity named in report, this conversation)`
 - [x] `feat(reports): hard-delete confirmed reports with ownership enforcement`
-- [ ] `feat(cli): add strict deletion confirmation (exact report list, typed confirm, expiry)`
+- [x] `feat(cli): add strict deletion confirmation (exact report list, typed confirm, expiry)`
 
 ### M7: Observability
 - [ ] `feat(observability): add structured JSON logging with trace_id`

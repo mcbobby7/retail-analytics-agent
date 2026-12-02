@@ -97,7 +97,7 @@ class ChatLoop:
         self._welcome()
         while True:
             try:
-                line = self._read().strip()
+                line = self.read_line().strip()
             except (EOFError, KeyboardInterrupt):
                 self.console.print()
                 break
@@ -115,10 +115,10 @@ class ChatLoop:
                 self.ask(line)
         self.console.print("[dim]Bye![/]")
 
-    def _read(self) -> str:
+    def read_line(self, prompt: str = PROMPT) -> str:
         if self.read is not None:
-            return self.read(PROMPT)
-        return self.console.input(PROMPT)
+            return self.read(prompt)
+        return self.console.input(prompt)
 
     def _intercepted(self, line: str) -> bool:
         for interceptor in self.interceptors:
