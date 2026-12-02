@@ -7,14 +7,16 @@ from pathlib import Path
 import pytest
 
 from retail_agent.domain.access import User
-from retail_agent.domain.analytics import Filter, FilterOp, QuerySpec
-from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
-from retail_agent.infrastructure.semantic.compiler import (
-    CompiledQuery,
+from retail_agent.domain.analytics import (
+    Filter,
+    FilterOp,
     OutputColumn,
     QueryParameter,
-    SemanticCompiler,
+    QuerySpec,
+    SqlQuery,
 )
+from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
+from retail_agent.infrastructure.semantic.compiler import SemanticCompiler
 from retail_agent.infrastructure.semantic.yaml_loader import load_semantic_model
 from retail_agent.shared.errors import AccessDeniedError, PrivacyViolationError
 
@@ -27,7 +29,7 @@ CEO = User.ceo("ceo", "Dana")
 SAM = User.manager("mgr_denim", "Sam", ["Levi's", "Wrangler"])
 
 
-def compile_(spec: QuerySpec, user: User = SAM) -> CompiledQuery:
+def compile_(spec: QuerySpec, user: User = SAM) -> SqlQuery:
     return COMPILER.compile(spec, user=user, today=date(2026, 12, 2))
 
 
@@ -36,7 +38,7 @@ def flat(sql: str) -> str:
     return re.sub(r"\s+\)", ")", re.sub(r"\(\s+", "(", one_line))
 
 
-def param(query: CompiledQuery, name: str) -> QueryParameter:
+def param(query: SqlQuery, name: str) -> QueryParameter:
     return next(p for p in query.parameters if p.name == name)
 
 

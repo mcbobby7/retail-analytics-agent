@@ -12,18 +12,16 @@ from retail_agent.domain.analytics import (
     FilterOp,
     InvalidQuerySpecError,
     OrderBy,
+    OutputColumn,
+    QueryParameter,
     QuerySpec,
     RelativeRange,
+    SqlQuery,
     TimeGrain,
     TimeWindow,
 )
 from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
-from retail_agent.infrastructure.semantic.compiler import (
-    CompiledQuery,
-    OutputColumn,
-    QueryParameter,
-    SemanticCompiler,
-)
+from retail_agent.infrastructure.semantic.compiler import SemanticCompiler
 from retail_agent.infrastructure.semantic.yaml_loader import load_semantic_model
 
 CONFIG = Path(__file__).parents[4] / "config"
@@ -39,7 +37,7 @@ COMPILER = SemanticCompiler(load_semantic_model(THELOOK), PRIVACY, DATASET)
 CEO = User.ceo("ceo", "Dana")
 
 
-def compile_(spec: QuerySpec) -> CompiledQuery:
+def compile_(spec: QuerySpec) -> SqlQuery:
     return COMPILER.compile(spec, user=CEO, today=TODAY)
 
 

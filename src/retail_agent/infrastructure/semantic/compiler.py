@@ -27,9 +27,7 @@ it's syntactically valid before it goes anywhere near BigQuery.
 """
 
 import re
-from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Literal
 
 import sqlglot
 from sqlglot import exp
@@ -47,11 +45,10 @@ from retail_agent.domain.analytics import (
     TimeGrain,
 )
 from retail_agent.domain.analytics.query import FilterValue
+from retail_agent.domain.analytics.sql import OutputColumn, ParamType, QueryParameter, SqlQuery
 from retail_agent.domain.privacy import PrivacyPolicy
 
 DIALECT = "bigquery"
-
-ParamType = Literal["STRING", "INT64", "FLOAT64", "BOOL", "TIMESTAMP"]
 
 _DATASET = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$")
 
@@ -71,32 +68,6 @@ _OPERATORS = {
     FilterOp.LT: "<",
     FilterOp.LTE: "<=",
 }
-
-
-@dataclass(frozen=True, slots=True)
-class QueryParameter:
-    name: str
-    type: ParamType
-    value: FilterValue | datetime | tuple[FilterValue, ...]
-    is_array: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class OutputColumn:
-    """A column in the result, and where it came from (needed later for masking)."""
-
-    name: str
-    source: str
-    kind: Literal["metric", "dimension", "time"]
-    # True for customer ids: the value must be swapped for a pseudonym before use.
-    pseudonymize: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class CompiledQuery:
-    sql: str
-    parameters: tuple[QueryParameter, ...]
-    columns: tuple[OutputColumn, ...]
 
 
 def _parse(sql: str) -> exp.Expr:
@@ -231,7 +202,7 @@ class SemanticCompiler:
 
     # --- Compile ---
 
-    def compile(self, spec: QuerySpec, *, user: User, today: date) -> CompiledQuery:
+    def compile(self, spec: QuerySpec, *, user: User, today: date) -> SqlQuery:
         self._model.validate(spec)
         self._check_brand_filters(spec, user)
         hide_small_groups = self._check_privacy(spec)
@@ -313,7 +284,7 @@ class SemanticCompiler:
         sql.append(f"LIMIT {spec.limit}")
 
         formatted = _parse("\n".join(sql)).sql(dialect=DIALECT, pretty=True)
-        return CompiledQuery(formatted, tuple(parameters), tuple(columns))
+        return SqlQuery(formatted, tuple(parameters), tuple(columns))
 
     def _table(self, entity: str) -> str:
         return f"`{self._dataset}.{self._model.entities[entity].table}`"

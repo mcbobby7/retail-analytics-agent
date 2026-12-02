@@ -26,11 +26,12 @@ from retail_agent.domain.analytics import (
     OrderBy,
     QuerySpec,
     RelativeRange,
+    SqlQuery,
     TimeGrain,
     TimeWindow,
 )
 from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
-from retail_agent.infrastructure.semantic.compiler import CompiledQuery, SemanticCompiler
+from retail_agent.infrastructure.semantic.compiler import SemanticCompiler
 from retail_agent.infrastructure.semantic.yaml_loader import load_semantic_model
 
 CONFIG = Path(__file__).parents[4] / "config"
@@ -107,7 +108,7 @@ SCENARIOS: dict[str, tuple[User, QuerySpec]] = {
 }
 
 
-def render(query: CompiledQuery) -> str:
+def render(query: SqlQuery) -> str:
     lines = [
         f"-- @{p.name} {p.type}{'[]' if p.is_array else ''} = {p.value!r}" for p in query.parameters
     ]

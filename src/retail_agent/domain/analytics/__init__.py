@@ -22,6 +22,7 @@ from retail_agent.domain.analytics.semantic import (
     MetricKind,
     TimeGrain,
 )
+from retail_agent.domain.analytics.sql import OutputColumn, QueryParameter, SqlQuery
 
 __all__ = [
     "ColumnRef",
@@ -37,9 +38,12 @@ __all__ = [
     "Metric",
     "MetricKind",
     "OrderBy",
+    "OutputColumn",
+    "QueryParameter",
     "QuerySpec",
     "RelativeRange",
     "SemanticModel",
+    "SqlQuery",
     "TimeGrain",
     "TimeWindow",
     "plan_joins",
