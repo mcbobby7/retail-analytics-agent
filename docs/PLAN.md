@@ -163,10 +163,10 @@ Checkboxes are ticked as work lands.
 - [x] `feat(agent): add per-session conversation memory`
 
 ### M5: CLI
+- [x] `feat(bootstrap): wire adapters to ports in composition root`
 - [ ] `feat(cli): add interactive chat with rich rendering`
 - [ ] `feat(cli): add simulated login via --user and access.yaml`
 - [ ] `feat(cli): show friendly errors instead of crashing`
-- [ ] `feat(bootstrap): wire adapters to ports in composition root`
 
 ### M6: Reports and destructive operations
 - [ ] `feat(persistence): add SQLite schema migrations`

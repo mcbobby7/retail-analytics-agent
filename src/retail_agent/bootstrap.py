@@ -1,0 +1,90 @@
+"""The composition root: the one place that knows about every concrete class.
+
+Everything else depends on interfaces (ports). Here we read the config, pick
+the real adapters (BigQuery, Gemini, SQLite...) and plug them in. Swapping an
+adapter, say a different LLM, means changing this file and nothing else.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from retail_agent.application.agent.graph import AnalyticsAgent
+from retail_agent.application.agent.tools import AnalyticsTools
+from retail_agent.application.budget import BudgetedLLM
+from retail_agent.domain.analytics import SemanticModel
+from retail_agent.domain.privacy import PrivacyPolicy, Pseudonymizer, ResultMasker
+from retail_agent.infrastructure.bigquery.safe_runner import SafeQueryRunner, connect_bigquery
+from retail_agent.infrastructure.bigquery.schema_catalog import SchemaCatalog
+from retail_agent.infrastructure.llm.gemini import GeminiClient
+from retail_agent.infrastructure.llm.resilience import NamedModel, ResilientLLM
+from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
+from retail_agent.infrastructure.semantic.compiler import SemanticCompiler
+from retail_agent.infrastructure.semantic.yaml_loader import load_semantic_model
+from retail_agent.infrastructure.sql.validator import FallbackSqlValidator
+from retail_agent.shared.settings import Settings
+
+SEMANTIC_FILE = Path("semantic") / "thelook.yaml"
+PRIVACY_FILE = Path("privacy.yaml")
+
+
+@dataclass(frozen=True, slots=True)
+class Config:
+    """Everything read from the config folder. Loaded first, so mistakes show up early."""
+
+    model: SemanticModel
+    privacy: PrivacyPolicy
+
+
+@dataclass(frozen=True, slots=True)
+class App:
+    settings: Settings
+    config: Config
+    agent: AnalyticsAgent
+    llm: BudgetedLLM
+
+
+def load_config(settings: Settings) -> Config:
+    return Config(
+        model=load_semantic_model(settings.config_dir / SEMANTIC_FILE),
+        privacy=load_privacy_policy(settings.config_dir / PRIVACY_FILE),
+    )
+
+
+def build_llm(settings: Settings) -> BudgetedLLM:
+    models = [NamedModel(settings.gemini_model, GeminiClient.from_settings(settings))]
+    if settings.gemini_fallback_model and settings.gemini_fallback_model != settings.gemini_model:
+        fallback = GeminiClient.from_settings(settings, model=settings.gemini_fallback_model)
+        models.append(NamedModel(settings.gemini_fallback_model, fallback))
+    return BudgetedLLM(ResilientLLM(models), max_calls=settings.llm_max_calls_per_question)
+
+
+def build_tools(settings: Settings, config: Config) -> AnalyticsTools:
+    bigquery = connect_bigquery(settings)
+    secret = settings.pseudonym_secret
+    pseudonymizer = Pseudonymizer(secret.get_secret_value().encode() if secret else None)
+    return AnalyticsTools(
+        model=config.model,
+        privacy=config.privacy,
+        compiler=SemanticCompiler(config.model, config.privacy, settings.bq_dataset),
+        validator=FallbackSqlValidator(
+            config.privacy, settings.bq_dataset, frozenset(config.model.entities)
+        ),
+        runner=SafeQueryRunner.wrap(bigquery, settings),
+        masker=ResultMasker(config.privacy, pseudonymizer),
+        schema=SchemaCatalog(
+            bigquery.get_table_schema,
+            config.model.entities,
+            config.privacy,
+            settings.database_path.parent / "schema_cache.json",
+        ),
+    )
+
+
+def build_app(settings: Settings) -> App:
+    """Wire everything up. Raises ConfigurationError with a readable message if setup is missing."""
+    config = load_config(settings)
+    llm = build_llm(settings)
+    tools = build_tools(settings, config)
+    return App(
+        settings=settings, config=config, agent=AnalyticsAgent(llm=llm, tools=tools), llm=llm
+    )

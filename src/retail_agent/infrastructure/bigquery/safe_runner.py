@@ -76,6 +76,24 @@ def _plain(value: object) -> CellValue:
     return str(value)
 
 
+def connect_bigquery(settings: Settings) -> BigQueryRunner:
+    """Create the provided client, turning missing credentials into a clear setup error."""
+    try:
+        return BigQueryRunner(
+            project_id=settings.google_cloud_project, dataset_id=settings.bq_dataset
+        )
+    except (DefaultCredentialsError, OSError) as error:
+        # OSError covers "credentials found but no project set".
+        raise ConfigurationError(
+            f"can't connect to BigQuery: {error}",
+            user_message=(
+                "I can't reach BigQuery because Google Cloud isn't set up yet. Run "
+                "`gcloud auth application-default login`, and set GOOGLE_CLOUD_PROJECT "
+                "in .env if you have more than one project."
+            ),
+        ) from error
+
+
 class SafeQueryRunner:
     def __init__(
         self,
@@ -92,18 +110,10 @@ class SafeQueryRunner:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "SafeQueryRunner":
-        try:
-            runner = BigQueryRunner(
-                project_id=settings.google_cloud_project, dataset_id=settings.bq_dataset
-            )
-        except DefaultCredentialsError as error:
-            raise ConfigurationError(
-                f"no Google Cloud credentials: {error}",
-                user_message=(
-                    "I can't reach BigQuery because Google Cloud credentials aren't set up. "
-                    "Run `gcloud auth application-default login` and try again."
-                ),
-            ) from error
+        return cls.wrap(connect_bigquery(settings), settings)
+
+    @classmethod
+    def wrap(cls, runner: BigQueryRunner, settings: Settings) -> "SafeQueryRunner":
         return cls(
             runner.client,
             max_bytes_billed=settings.bq_max_bytes_billed,
