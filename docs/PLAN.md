@@ -155,7 +155,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(llm): add LLM port and Gemini adapter with structured output and external credentials`
 - [x] `feat(llm): add rate-limit-aware retry, model fallback and circuit breaker`
 - [x] `feat(llm): enforce per-question LLM call budget`
-- [ ] `feat(agent): add describe_schema, query_metrics and run_sql tools`
+- [x] `feat(agent): add describe_schema, query_metrics and run_sql tools`
 - [ ] `feat(agent): add LangGraph orchestrator (guard → plan → execute → answer)`
 - [ ] `feat(agent): add rule-based input guard for out-of-scope, prompt-injection and PII-extraction requests`
 - [ ] `feat(agent): add bounded self-correction for SQL errors and empty results`
