@@ -1,0 +1,14 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "retail-analytics-agent"
+version = "0.1.0"
+description = "Data analysis chat agent for retail executives, built on BigQuery and Gemini."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/retail_agent"]
