@@ -42,6 +42,7 @@ from langgraph.graph.state import CompiledStateGraph
 from retail_agent.application.agent import prompts
 from retail_agent.application.agent.guard import GuardVerdict, InputGuard
 from retail_agent.application.agent.schemas import MAX_STEPS, Plan, QueryStep, Repair
+from retail_agent.application.agent.scrubber import OutputScrubber
 from retail_agent.application.agent.tools import AnalyticsTools, ToolOutcome, ToolStatus
 from retail_agent.application.budget import BudgetedLLM, QuestionUsage
 from retail_agent.application.llm import LLMMessage, LLMRequest
@@ -69,6 +70,8 @@ class AgentReply:
     usage: QuestionUsage | None = None
     guard: GuardVerdict | None = None
     plan: Plan | None = None
+    # Anything the output scrubber had to hide. Should always be empty.
+    redactions: tuple[str, ...] = ()
 
     @property
     def sql(self) -> list[str]:
@@ -120,11 +123,13 @@ class AnalyticsAgent:
         llm: BudgetedLLM,
         tools: AnalyticsTools,
         guard: InputGuard | None = None,
+        scrubber: OutputScrubber | None = None,
         today: Callable[[], date] = date.today,
     ) -> None:
         self._llm = llm
         self._tools = tools
         self._guard = guard or InputGuard()
+        self._scrubber = scrubber or OutputScrubber()
         self._today = today
         self._graph = self._build()
 
@@ -183,13 +188,19 @@ class AnalyticsAgent:
         except AgentError as error:
             logger.warning("question failed: %s", error.detail or error)
             return AgentReply(error.user_message, ReplyStatus.FAILED, usage=usage)
+
+        # Every reply goes through the scrubber, whichever path produced it.
+        scrubbed = self._scrubber.scrub(state.get("answer", ""))
+        if scrubbed.changed:
+            logger.warning("output scrubber hid %s", ", ".join(scrubbed.redactions))
         return AgentReply(
-            text=state.get("answer", ""),
+            text=scrubbed.text,
             status=state.get("status", ReplyStatus.ANSWERED),
             outcomes=tuple(state.get("outcomes", [])),
             usage=usage,
             guard=state.get("verdict"),
             plan=state.get("plan"),
+            redactions=scrubbed.redactions,
         )
 
     # --- Nodes ---

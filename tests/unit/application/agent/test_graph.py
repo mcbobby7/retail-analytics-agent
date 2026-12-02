@@ -199,3 +199,29 @@ def test_a_plan_in_the_wrong_shape_is_a_failure_not_a_crash() -> None:
     reply = a.ask("Revenue?", AgentSession(CEO))
 
     assert reply.status is ReplyStatus.FAILED
+
+
+# --- Output scrubbing ---
+
+
+def test_personal_details_in_an_answer_are_hidden_before_it_is_shown() -> None:
+    a, _, _ = agent([REVENUE_BY_CATEGORY, "Top buyer is jane@example.com, call 555-123-4567."])
+
+    reply = a.ask("Revenue by category?", AgentSession(CEO))
+
+    assert reply.text == "Top buyer is [email hidden], call [phone hidden]."
+    assert reply.redactions == ("email", "phone")
+
+
+def test_clarifying_questions_are_scrubbed_too() -> None:
+    a, _, _ = agent([{"intent": "clarify", "reply": "Did you mean bob@example.com's orders?"}])
+
+    reply = a.ask("Orders?", AgentSession(CEO))
+
+    assert "bob@example.com" not in reply.text
+
+
+def test_clean_answers_have_no_redactions() -> None:
+    a, _, _ = agent([REVENUE_BY_CATEGORY, "Jeans made $10."])
+
+    assert a.ask("Revenue by category?", AgentSession(CEO)).redactions == ()

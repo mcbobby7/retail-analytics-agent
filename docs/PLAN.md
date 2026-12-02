@@ -159,7 +159,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(agent): add rule-based input guard for out-of-scope, prompt-injection and PII-extraction requests`
 - [x] `feat(agent): add LangGraph orchestrator (guard → plan → execute → answer)`
 - [x] `feat(agent): add bounded self-correction for SQL errors and empty results`
-- [ ] `feat(agent): add output PII scrubber as final safety net`
+- [x] `feat(agent): add output PII scrubber as final safety net`
 - [ ] `feat(agent): add per-session conversation memory`
 
 ### M5: CLI
