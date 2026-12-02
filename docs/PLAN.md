@@ -129,7 +129,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(privacy): add PrivacyPolicy (PII denylist, aggregate-only dimensions, minimum group size)`
 - [x] `feat(reports): add Report aggregate with ownership and mentioned entities`
 - [x] `feat(reports): add DeletionRequest state machine (pending → confirmed / cancelled / expired)`
-- [ ] `feat(personalization): add UserPreferences and Persona`
+- [x] `feat(personalization): add UserPreferences and Persona`
 - [ ] `feat(knowledge): add Trio entity`
 
 ### M2: Semantic layer
