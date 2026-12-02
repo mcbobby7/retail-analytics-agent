@@ -139,7 +139,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(semantic): compile QuerySpec to BigQuery SQL with sqlglot`
 - [x] `feat(semantic): enforce brand scope, PII exclusion and minimum group size in compiler`
 - [x] `test(semantic): add snapshot tests for compiled SQL`
-- [ ] `docs: add ADR-002 (hybrid semantic layer) and ADR-003 (knowledge graph rejected)`
+- [x] `docs: add ADR-002 (hybrid semantic layer) and ADR-003 (knowledge graph rejected)`
 
 ### M3: Data access and privacy
 - [ ] `chore(bigquery): add provided BigQueryRunner unchanged`
