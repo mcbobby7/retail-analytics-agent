@@ -142,7 +142,7 @@ Checkboxes are ticked as work lands.
 - [x] `docs: add ADR-002 (hybrid semantic layer) and ADR-003 (knowledge graph rejected)`
 
 ### M3: Data access and privacy
-- [ ] `chore(bigquery): add provided BigQueryRunner unchanged`
+- [x] `chore(bigquery): add provided BigQueryRunner unchanged`
 - [ ] `feat(bigquery): add SafeQueryRunner with dry run, byte cap, timeout and row cap`
 - [ ] `feat(sql): add fallback SQL validator (select-only, table allowlist, PII, aggregate-only, scope injection)`
 - [ ] `feat(privacy): mask PII and pseudonymize user IDs in results before they reach the LLM`

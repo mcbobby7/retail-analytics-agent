@@ -13,6 +13,7 @@ dependencies = [
     "pydantic-settings>=2.16",
     "pyyaml>=6.0",
     "sqlglot>=30.0",
+    "google-cloud-bigquery[pandas]>=3.47",
 ]
 
 [project.optional-dependencies]
@@ -31,6 +32,9 @@ packages = ["src/retail_agent"]
 line-length = 100
 target-version = "py311"
 src = ["src", "tests"]
+# The BigQuery client was supplied with the assignment and is kept exactly as given.
+extend-exclude = ["src/retail_agent/infrastructure/bigquery/bq_client.py"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = [
@@ -48,6 +52,11 @@ python_version = "3.11"
 strict = true
 files = ["src", "tests"]
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# Supplied with the assignment and kept as-is, so it isn't held to our strict rules.
+module = "retail_agent.infrastructure.bigquery.bq_client"
+ignore_errors = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
