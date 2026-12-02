@@ -160,7 +160,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(agent): add LangGraph orchestrator (guard → plan → execute → answer)`
 - [x] `feat(agent): add bounded self-correction for SQL errors and empty results`
 - [x] `feat(agent): add output PII scrubber as final safety net`
-- [ ] `feat(agent): add per-session conversation memory`
+- [x] `feat(agent): add per-session conversation memory`
 
 ### M5: CLI
 - [ ] `feat(cli): add interactive chat with rich rendering`

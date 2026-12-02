@@ -41,6 +41,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from retail_agent.application.agent import prompts
 from retail_agent.application.agent.guard import GuardVerdict, InputGuard
+from retail_agent.application.agent.memory import ConversationMemory, Turn
 from retail_agent.application.agent.schemas import MAX_STEPS, Plan, QueryStep, Repair
 from retail_agent.application.agent.scrubber import OutputScrubber
 from retail_agent.application.agent.tools import AnalyticsTools, ToolOutcome, ToolStatus
@@ -79,18 +80,12 @@ class AgentReply:
 
 
 @dataclass
-class Turn:
-    question: str
-    answer: str
-
-
-@dataclass
 class AgentSession:
     """What the agent keeps between questions in one chat."""
 
     user: User
     vault: PseudonymVault = field(default_factory=PseudonymVault)
-    history: list[Turn] = field(default_factory=list)
+    memory: ConversationMemory = field(default_factory=ConversationMemory)
 
 
 class AgentState(TypedDict, total=False):
@@ -114,6 +109,9 @@ ReviewRoute = Literal["answer", "repair", "stop"]
 MAX_REPAIRS = 2
 # A repair is only worth it if there's still a call left for the answer after it.
 CALLS_NEEDED_FOR_REPAIR = 2
+ANSWER_CONTEXT_TURNS = 2
+# Replies worth remembering for follow-ups. Blocked and failed questions aren't.
+_REMEMBERED = frozenset({"answered", "clarify", "declined", "refused"})
 
 
 class AnalyticsAgent:
@@ -193,7 +191,7 @@ class AnalyticsAgent:
         scrubbed = self._scrubber.scrub(state.get("answer", ""))
         if scrubbed.changed:
             logger.warning("output scrubber hid %s", ", ".join(scrubbed.redactions))
-        return AgentReply(
+        reply = AgentReply(
             text=scrubbed.text,
             status=state.get("status", ReplyStatus.ANSWERED),
             outcomes=tuple(state.get("outcomes", [])),
@@ -202,6 +200,16 @@ class AnalyticsAgent:
             plan=state.get("plan"),
             redactions=scrubbed.redactions,
         )
+        if reply.status.value in _REMEMBERED:
+            steps = state.get("steps") or (reply.plan.steps if reply.plan else [])
+            session.memory.remember(
+                Turn(
+                    question=question,
+                    answer=reply.text,
+                    queries=tuple(s.model_dump_json(exclude_none=True) for s in steps),
+                )
+            )
+        return reply
 
     # --- Nodes ---
 
@@ -222,7 +230,7 @@ class AnalyticsAgent:
         )
         request = LLMRequest(
             system=system,
-            messages=(LLMMessage("user", state["question"]),),
+            messages=(*session.memory.as_messages(), LLMMessage("user", state["question"])),
             response_schema=Plan,
             purpose="plan",
         )
@@ -299,7 +307,11 @@ class AnalyticsAgent:
         results = [o.for_model() for o in state["outcomes"]]
         request = LLMRequest(
             system=prompts.answer_prompt(today=self._today()),
-            messages=(LLMMessage("user", prompts.results_message(state["question"], results)),),
+            messages=(
+                # The last couple of turns, so a follow-up like "and by month?" reads naturally.
+                *state["session"].memory.as_messages(ANSWER_CONTEXT_TURNS),
+                LLMMessage("user", prompts.results_message(state["question"], results)),
+            ),
             temperature=0.2,
             purpose="answer",
         )

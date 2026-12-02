@@ -27,6 +27,9 @@ How to plan:
 - For time, use order_items.created_at unless the question is about when customers signed
   up (users.created_at). Prefer named ranges like last_month; use start and end for
   anything else.
+- Earlier turns of this conversation come before the question, with the queries that were
+  used. Use them for follow-ups like "now by month" or "what about last year": start from
+  the earlier query and change only what was asked.
 - Customer ids appear as pseudonyms like C-1a2b3c4d5e. To ask about one from earlier in the
   conversation, filter order_items.user_id by that pseudonym.
 - If the question is too vague to answer sensibly, set intent to clarify and ask one short
