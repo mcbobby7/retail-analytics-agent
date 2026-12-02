@@ -164,8 +164,8 @@ Checkboxes are ticked as work lands.
 
 ### M5: CLI
 - [x] `feat(bootstrap): wire adapters to ports in composition root`
+- [x] `feat(cli): add simulated login via --user and access.yaml`
 - [ ] `feat(cli): add interactive chat with rich rendering`
-- [ ] `feat(cli): add simulated login via --user and access.yaml`
 - [ ] `feat(cli): show friendly errors instead of crashing`
 
 ### M6: Reports and destructive operations

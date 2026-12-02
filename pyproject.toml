@@ -16,7 +16,11 @@ dependencies = [
     "google-cloud-bigquery[pandas]>=3.47",
     "google-genai>=3.6",
     "langgraph>=1.2",
+    "rich>=14",
 ]
+
+[project.scripts]
+retail-agent = "retail_agent.interfaces.cli.app:main"
 
 [project.optional-dependencies]
 dev = [

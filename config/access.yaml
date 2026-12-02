@@ -1,0 +1,28 @@
+# Who can use the agent and which brands each person may see.
+#
+# The dataset doesn't say which manager owns which brand, so it lives here.
+# The CEO sees every brand. Managers see only the brands listed for them.
+# Brand names must match products.brand in BigQuery (case doesn't matter).
+#
+# This is a stand-in for real sign-in. In production the user would come from
+# SSO and the brand list from an access-management system (see the HLD).
+
+users:
+  ceo:
+    name: Jordan Ellis
+    role: ceo
+
+  denim:
+    name: Sam Rivera
+    role: manager
+    brands: ["Levi's", "Wrangler", "Lee", "Diesel"]
+
+  premium:
+    name: Priya Nair
+    role: manager
+    brands: ["Calvin Klein", "Tommy Hilfiger", "Nautica"]
+
+  outdoor:
+    name: Chris Okafor
+    role: manager
+    brands: ["Columbia", "Carhartt", "The North Face"]
