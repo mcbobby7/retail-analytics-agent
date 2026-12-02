@@ -124,7 +124,7 @@ Checkboxes are ticked as work lands.
 
 ### M1: Domain model
 - [x] `feat(access): add User, Role and brand-based DataScope (CEO sees all brands)`
-- [ ] `feat(analytics): add Metric, Dimension and Join domain entities`
+- [x] `feat(analytics): add Metric, Dimension and Join domain entities`
 - [ ] `feat(analytics): add QuerySpec value object with validation rules`
 - [ ] `feat(privacy): add PrivacyPolicy (PII denylist, aggregate-only dimensions, minimum group size)`
 - [ ] `feat(reports): add Report aggregate with ownership and mentioned entities`
