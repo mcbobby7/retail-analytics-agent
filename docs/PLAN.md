@@ -171,7 +171,7 @@ Checkboxes are ticked as work lands.
 ### M6: Reports and destructive operations
 - [x] `feat(persistence): add SQLite schema migrations`
 - [x] `feat(persistence): add SQLite report repository`
-- [ ] `feat(reports): add save report use case with insights and action items`
+- [x] `feat(reports): add save report use case with insights and action items`
 - [ ] `feat(reports): resolve deletion targets (entity named in report, this conversation)`
 - [ ] `feat(cli): add strict deletion confirmation (exact report list, typed confirm, expiry)`
 - [ ] `feat(reports): hard-delete confirmed reports with ownership enforcement`

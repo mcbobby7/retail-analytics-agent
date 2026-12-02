@@ -49,7 +49,9 @@ from retail_agent.application.budget import BudgetedLLM, QuestionUsage
 from retail_agent.application.llm import LLMMessage, LLMRequest
 from retail_agent.domain.access import User
 from retail_agent.domain.privacy import PseudonymVault
+from retail_agent.domain.reports import ConversationId
 from retail_agent.shared.errors import AgentError
+from retail_agent.shared.ids import new_id
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +88,12 @@ class AgentSession:
     user: User
     vault: PseudonymVault = field(default_factory=PseudonymVault)
     memory: ConversationMemory = field(default_factory=ConversationMemory)
+    conversation_id: ConversationId = field(default_factory=lambda: ConversationId(new_id("conv")))
+
+    def start_new_conversation(self) -> None:
+        """Forget the chat so far. Pseudonyms stay valid, so old ids still work."""
+        self.memory.clear()
+        self.conversation_id = ConversationId(new_id("conv"))
 
 
 class AgentState(TypedDict, total=False):

@@ -75,6 +75,10 @@ class ChatLoop:
     read: Callable[[str], str] | None = None
     debug: bool = False
     last_reply: AgentReply | None = None
+    last_question: str = ""
+    # Checked before a line goes to the agent. Each returns True if it handled the line
+    # (e.g. "save that as a report"), so phrases like that never cost an LLM call.
+    interceptors: list[Callable[[str], bool]] = field(default_factory=list)
     commands: dict[str, tuple[str, Handler]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -107,7 +111,7 @@ class ChatLoop:
                 except Exception:
                     logger.exception("command %r failed", line)
                     self.console.print(f"[red]{BUG_MESSAGE}[/]")
-            else:
+            elif not self._intercepted(line):
                 self.ask(line)
         self.console.print("[dim]Bye![/]")
 
@@ -115,6 +119,17 @@ class ChatLoop:
         if self.read is not None:
             return self.read(PROMPT)
         return self.console.input(PROMPT)
+
+    def _intercepted(self, line: str) -> bool:
+        for interceptor in self.interceptors:
+            try:
+                if interceptor(line):
+                    return True
+            except Exception:
+                logger.exception("handling %r failed", line)
+                self.console.print(f"[red]{BUG_MESSAGE}[/]")
+                return True
+        return False
 
     def ask(self, question: str) -> AgentReply:
         try:
@@ -132,6 +147,7 @@ class ChatLoop:
                 self.console.print_exception()
             reply = AgentReply(BUG_MESSAGE, ReplyStatus.FAILED)
         self.last_reply = reply
+        self.last_question = question
         self.show(reply)
         return reply
 
@@ -184,6 +200,6 @@ class ChatLoop:
             self.console.print(Syntax(sql, "sql", word_wrap=True))
 
     def _clear(self, _: str) -> None:
-        self.session.memory.clear()
+        self.session.start_new_conversation()
         self.last_reply = None
         self.console.print("[dim]Done. Starting a fresh conversation.[/]")

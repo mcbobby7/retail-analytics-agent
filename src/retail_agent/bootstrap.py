@@ -11,12 +11,16 @@ from pathlib import Path
 from retail_agent.application.agent.graph import AnalyticsAgent
 from retail_agent.application.agent.tools import AnalyticsTools
 from retail_agent.application.budget import BudgetedLLM
+from retail_agent.application.ports import ReportRepository
+from retail_agent.application.reports.save_report import SaveReport
 from retail_agent.domain.analytics import SemanticModel
 from retail_agent.domain.privacy import PrivacyPolicy, Pseudonymizer, ResultMasker
 from retail_agent.infrastructure.bigquery.safe_runner import SafeQueryRunner, connect_bigquery
 from retail_agent.infrastructure.bigquery.schema_catalog import SchemaCatalog
 from retail_agent.infrastructure.llm.gemini import GeminiClient
 from retail_agent.infrastructure.llm.resilience import NamedModel, ResilientLLM
+from retail_agent.infrastructure.persistence.report_repository import SqliteReportRepository
+from retail_agent.infrastructure.persistence.sqlite import open_database
 from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
 from retail_agent.infrastructure.semantic.compiler import SemanticCompiler
 from retail_agent.infrastructure.semantic.yaml_loader import load_semantic_model
@@ -41,6 +45,8 @@ class App:
     config: Config
     agent: AnalyticsAgent
     llm: BudgetedLLM
+    reports: ReportRepository
+    save_report: SaveReport
 
 
 def load_config(settings: Settings) -> Config:
@@ -85,6 +91,12 @@ def build_app(settings: Settings) -> App:
     config = load_config(settings)
     llm = build_llm(settings)
     tools = build_tools(settings, config)
+    reports = SqliteReportRepository(open_database(settings.database_path))
     return App(
-        settings=settings, config=config, agent=AnalyticsAgent(llm=llm, tools=tools), llm=llm
+        settings=settings,
+        config=config,
+        agent=AnalyticsAgent(llm=llm, tools=tools),
+        llm=llm,
+        reports=reports,
+        save_report=SaveReport(llm=llm, repository=reports),
     )
