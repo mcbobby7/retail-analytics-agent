@@ -5,12 +5,14 @@ the SQL validator and the schema catalog implement them in infrastructure, and
 tests swap in fakes. The LLM port lives in ``application.llm``.
 """
 
-from datetime import date
+from collections.abc import Sequence
+from datetime import date, datetime
 from typing import Protocol
 
-from retail_agent.domain.access import User
+from retail_agent.domain.access import User, UserId
 from retail_agent.domain.analytics import QuerySpec, SqlQuery
 from retail_agent.domain.analytics.sql import QueryResult
+from retail_agent.domain.reports import DeletionRequest, Report, ReportId
 
 
 class QueryRunner(Protocol):
@@ -27,3 +29,19 @@ class SqlValidator(Protocol):
 
 class SchemaSource(Protocol):
     def describe(self) -> str: ...
+
+
+class ReportRepository(Protocol):
+    def add(self, report: Report) -> None: ...
+
+    def get(self, report_id: ReportId) -> Report | None: ...
+
+    def list_for_owner(self, owner_id: UserId) -> Sequence[Report]: ...
+
+    def delete_confirmed(self, request: DeletionRequest, *, at: datetime) -> int:
+        """Hard-delete the reports in a confirmed request and log it, in one transaction.
+
+        Only deletes reports still owned by whoever made the request. Returns how
+        many were actually deleted.
+        """
+        ...
