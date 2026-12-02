@@ -86,3 +86,16 @@ class ExternalServiceError(AgentError):
         super().__init__(detail, user_message=user_message)
         self.service = service
         self.retryable = retryable
+
+
+class RateLimitedError(ExternalServiceError):
+    """The service said "slow down" (HTTP 429). Worth retrying, but after a pause."""
+
+    default_user_message = (
+        "I'm getting a lot of requests through right now. Give it a few seconds and try again."
+    )
+
+    def __init__(self, service: str, detail: str = "", *, retry_after: float | None = None) -> None:
+        super().__init__(service, detail, retryable=True)
+        # Seconds the service asked us to wait, when it told us.
+        self.retry_after = retry_after

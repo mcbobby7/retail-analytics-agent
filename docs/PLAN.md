@@ -152,7 +152,7 @@ Checkboxes are ticked as work lands.
 - [x] `test(integration): add BigQuery smoke tests skipped without credentials`
 
 ### M4: LLM and agent core
-- [ ] `feat(llm): add LLM port and Gemini adapter with structured output and external credentials`
+- [x] `feat(llm): add LLM port and Gemini adapter with structured output and external credentials`
 - [ ] `feat(llm): add rate-limit-aware retry, model fallback and circuit breaker`
 - [ ] `feat(llm): enforce per-question LLM call budget`
 - [ ] `feat(agent): add describe_schema, query_metrics and run_sql tools`
