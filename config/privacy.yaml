@@ -1,0 +1,32 @@
+# Privacy rules, as agreed with the client.
+#
+# pii             Never selected, filtered on or shown. Never reaches the model.
+# aggregate_only  Allowed as group totals only, never per customer.
+# pseudonymize    Customer ids. Usable so follow-up questions work, but swapped
+#                 for a stable pseudonym before the model or the user sees them.
+# min_group_size  Groups smaller than this are hidden when demographics are involved.
+
+pii:
+  - users.first_name
+  - users.last_name
+  - users.email
+  - users.street_address
+  - users.postal_code
+  - users.latitude
+  - users.longitude
+  - users.user_geom # exact location as a geography point
+
+aggregate_only:
+  - users.city
+  - users.state
+  - users.country
+  - users.age
+  - users.gender
+  - users.traffic_source
+
+pseudonymize:
+  - users.id
+  - orders.user_id
+  - order_items.user_id
+
+min_group_size: 5

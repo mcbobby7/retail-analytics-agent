@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 import sqlglot
 
+from retail_agent.domain.access import User
 from retail_agent.domain.analytics import (
     DateRange,
     Filter,
@@ -16,6 +17,7 @@ from retail_agent.domain.analytics import (
     TimeGrain,
     TimeWindow,
 )
+from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
 from retail_agent.infrastructure.semantic.compiler import (
     CompiledQuery,
     OutputColumn,
@@ -24,15 +26,21 @@ from retail_agent.infrastructure.semantic.compiler import (
 )
 from retail_agent.infrastructure.semantic.yaml_loader import load_semantic_model
 
-THELOOK = Path(__file__).parents[4] / "config" / "semantic" / "thelook.yaml"
+CONFIG = Path(__file__).parents[4] / "config"
+THELOOK = CONFIG / "semantic" / "thelook.yaml"
+PRIVACY = load_privacy_policy(CONFIG / "privacy.yaml")
 DATASET = "bigquery-public-data.thelook_ecommerce"
 TODAY = date(2026, 12, 2)
 
-COMPILER = SemanticCompiler(load_semantic_model(THELOOK), DATASET)
+COMPILER = SemanticCompiler(load_semantic_model(THELOOK), PRIVACY, DATASET)
+
+# The CEO sees every brand, so these tests aren't affected by access rules.
+# Brand scope, PII and small groups have their own tests in test_compiler_security.py.
+CEO = User.ceo("ceo", "Dana")
 
 
 def compile_(spec: QuerySpec) -> CompiledQuery:
-    return COMPILER.compile(spec, today=TODAY)
+    return COMPILER.compile(spec, user=CEO, today=TODAY)
 
 
 def flat(sql: str) -> str:
@@ -80,7 +88,7 @@ def test_tables_are_fully_qualified_and_joined_from_the_plan() -> None:
 
 def test_bad_dataset_name_is_rejected() -> None:
     with pytest.raises(ValueError, match="dataset"):
-        SemanticCompiler(load_semantic_model(THELOOK), "x`; DROP TABLE users; --")
+        SemanticCompiler(load_semantic_model(THELOOK), PRIVACY, "x`; DROP TABLE users; --")
 
 
 # --- Metrics ---
@@ -142,10 +150,11 @@ def test_clashing_short_names_fall_back_to_full_names(tmp_path: Path) -> None:
     )
     path = tmp_path / "m.yaml"
     path.write_text(text)
-    compiler = SemanticCompiler(load_semantic_model(path), DATASET)
+    compiler = SemanticCompiler(load_semantic_model(path), PRIVACY, DATASET)
 
     query = compiler.compile(
         QuerySpec(metrics=("revenue",), dimensions=("products.state", "users.state")),
+        user=CEO,
         today=TODAY,
     )
 
@@ -157,11 +166,14 @@ def test_clashing_short_names_fall_back_to_full_names(tmp_path: Path) -> None:
 
 def test_equality_filter_uses_a_parameter() -> None:
     query = compile_(
-        QuerySpec(metrics=("revenue",), filters=(Filter("users.state", FilterOp.EQ, ("Texas",)),))
+        QuerySpec(
+            metrics=("revenue",),
+            filters=(Filter("products.category", FilterOp.EQ, ("Jeans",)),),
+        )
     )
 
-    assert "WHERE (users.state = @p0)" in flat(query.sql)
-    assert query.parameters == (QueryParameter("p0", "STRING", "Texas"),)
+    assert "WHERE (products.category = @p0)" in flat(query.sql)
+    assert query.parameters == (QueryParameter("p0", "STRING", "Jeans"),)
 
 
 def test_in_and_not_in_use_array_parameters() -> None:

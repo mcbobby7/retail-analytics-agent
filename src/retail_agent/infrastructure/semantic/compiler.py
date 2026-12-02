@@ -12,6 +12,16 @@ How the pieces are built:
   pasted into the SQL text. That's what makes injection through a filter value
   impossible.
 
+On top of that, three rules are always added by code, whatever the model asked for:
+
+- **Brand scope.** A manager's query always gets ``products.brand IN (their
+  brands)``. Asking about another brand by name is refused with a clear message
+  rather than silently returning nothing.
+- **PII.** Any query touching a PII column, even just to filter, is refused.
+  Demographics can't be combined with a per-customer breakdown.
+- **Small groups.** When demographics are involved, groups with fewer customers
+  than the policy's minimum are dropped with ``HAVING``.
+
 The final SQL is parsed back with sqlglot, which both formats it and proves
 it's syntactically valid before it goes anywhere near BigQuery.
 """
@@ -24,6 +34,7 @@ from typing import Literal
 import sqlglot
 from sqlglot import exp
 
+from retail_agent.domain.access import User
 from retail_agent.domain.analytics import (
     ColumnRef,
     Filter,
@@ -36,6 +47,7 @@ from retail_agent.domain.analytics import (
     TimeGrain,
 )
 from retail_agent.domain.analytics.query import FilterValue
+from retail_agent.domain.privacy import PrivacyPolicy
 
 DIALECT = "bigquery"
 
@@ -76,6 +88,8 @@ class OutputColumn:
     name: str
     source: str
     kind: Literal["metric", "dimension", "time"]
+    # True for customer ids: the value must be swapped for a pseudonym before use.
+    pseudonymize: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,10 +127,11 @@ def _midnight(day: date) -> datetime:
 
 
 class SemanticCompiler:
-    def __init__(self, model: SemanticModel, dataset: str) -> None:
+    def __init__(self, model: SemanticModel, privacy: PrivacyPolicy, dataset: str) -> None:
         if not _DATASET.match(dataset):
             raise ValueError(f"{dataset!r} doesn't look like a BigQuery dataset name.")
         self._model = model
+        self._privacy = privacy
         self._dataset = dataset
         self._metric_cache: dict[str, exp.Expr] = {}
 
@@ -163,6 +178,48 @@ class SemanticCompiler:
     def _dimension_expression(self, name: str) -> exp.Expr:
         return _parse(self._model.dimension(name).expression)
 
+    def _columns_in(self, expression: exp.Expr) -> set[ColumnRef]:
+        return {
+            ColumnRef(c.table, c.name)
+            for c in expression.find_all(exp.Column)
+            if c.table in self._model.entities
+        }
+
+    def _dimension_columns(self, name: str) -> set[ColumnRef]:
+        return self._columns_in(self._dimension_expression(name))
+
+    # --- Security rules ---
+
+    def _check_brand_filters(self, spec: QuerySpec, user: User) -> None:
+        """Refuse explicit requests for brands outside the user's scope."""
+        scope_dimension = self._model.scope_dimension
+        for f in spec.filters:
+            if f.dimension == scope_dimension and f.op in (FilterOp.EQ, FilterOp.IN):
+                for value in f.values:
+                    user.scope.require(str(value))
+
+    def _check_privacy(self, spec: QuerySpec) -> bool:
+        """Raise on PII or per-customer demographics. Returns True if small groups need hiding."""
+        dimension_columns: set[ColumnRef] = set()
+        for name in spec.referenced_dimensions:
+            dimension_columns |= self._dimension_columns(name)
+        metric_columns: set[ColumnRef] = set()
+        for name in spec.metrics:
+            metric_columns |= self._columns_in(self._metric_expression(self._model.metric(name)))
+        self._privacy.check_referenced(dimension_columns | metric_columns)
+
+        grouped: set[ColumnRef] = set()
+        for name in spec.dimensions:
+            grouped |= self._dimension_columns(name)
+
+        # Grouping by a customer id means one row per customer, so it's not really
+        # an aggregate any more and demographics would describe individuals.
+        per_customer = any(self._privacy.should_pseudonymize(c) for c in grouped)
+        self._privacy.check_output(dimension_columns, aggregated=not per_customer)
+
+        # Filtering on a demographic narrows the population just like grouping does.
+        return self._privacy.needs_small_group_suppression(dimension_columns)
+
     @staticmethod
     def _aliases(names: tuple[str, ...]) -> dict[str, str]:
         """Short column names (category, state...) unless two would clash."""
@@ -174,9 +231,18 @@ class SemanticCompiler:
 
     # --- Compile ---
 
-    def compile(self, spec: QuerySpec, *, today: date) -> CompiledQuery:
+    def compile(self, spec: QuerySpec, *, user: User, today: date) -> CompiledQuery:
         self._model.validate(spec)
-        root, joins = self._model.join_plan(spec)
+        self._check_brand_filters(spec, user)
+        hide_small_groups = self._check_privacy(spec)
+
+        scope_dimension = self._model.scope_dimension
+        extra_tables = set()
+        if not user.scope.unrestricted:
+            extra_tables.add(self._model.dimension(scope_dimension).entity)
+        if hide_small_groups:
+            extra_tables.add(self._model.person_key.entity)
+        root, joins = self._model.join_plan(spec, also_needs=extra_tables)
 
         parameters: list[QueryParameter] = []
         select: list[str] = []
@@ -185,8 +251,11 @@ class SemanticCompiler:
         alias_for: dict[str, str] = {}
 
         for name, alias in self._aliases(spec.dimensions).items():
+            pseudonymize = any(
+                self._privacy.should_pseudonymize(c) for c in self._dimension_columns(name)
+            )
             select.append(f"{_render(self._dimension_expression(name))} AS {alias}")
-            columns.append(OutputColumn(alias, name, "dimension"))
+            columns.append(OutputColumn(alias, name, "dimension", pseudonymize))
             group_by.append(alias)
             alias_for[name] = alias
 
@@ -214,6 +283,20 @@ class SemanticCompiler:
             parameters.append(QueryParameter("time_end", "TIMESTAMP", _midnight(window.end)))
             where.append(f"{column} >= @time_start AND {column} < @time_end")
 
+        if not user.scope.unrestricted:
+            brand_column = _render(self._dimension_expression(scope_dimension))
+            parameters.append(
+                QueryParameter("scope_brands", "STRING", user.scope.sorted_brands(), is_array=True)
+            )
+            where.append(f"{brand_column} IN UNNEST(@scope_brands)")
+
+        having = ""
+        if hide_small_groups:
+            parameters.append(
+                QueryParameter("min_group_size", "INT64", self._privacy.min_group_size)
+            )
+            having = f"HAVING COUNT(DISTINCT {self._model.person_key}) >= @min_group_size"
+
         sql = [f"SELECT {', '.join(select)}", f"FROM {self._table(root)} AS {root}"]
         for step in joins:
             sql.append(
@@ -224,6 +307,8 @@ class SemanticCompiler:
             sql.append("WHERE " + " AND ".join(f"({w})" for w in where))
         if group_by:
             sql.append("GROUP BY " + ", ".join(group_by))
+        if having:
+            sql.append(having)
         sql.append("ORDER BY " + self._order_by(spec, alias_for))
         sql.append(f"LIMIT {spec.limit}")
 
