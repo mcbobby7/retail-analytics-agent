@@ -169,7 +169,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(cli): show friendly errors instead of crashing`
 
 ### M6: Reports and destructive operations
-- [ ] `feat(persistence): add SQLite schema migrations`
+- [x] `feat(persistence): add SQLite schema migrations`
 - [ ] `feat(persistence): add SQLite report repository`
 - [ ] `feat(reports): add save report use case with insights and action items`
 - [ ] `feat(reports): resolve deletion targets (entity named in report, this conversation)`
