@@ -11,6 +11,7 @@ from retail_agent.application.agent.graph import AgentSession
 from retail_agent.bootstrap import build_app
 from retail_agent.infrastructure.access.directory_loader import load_user_directory
 from retail_agent.interfaces.cli.chat import ChatLoop
+from retail_agent.interfaces.cli.errors import setup_logging, show_startup_error
 from retail_agent.interfaces.cli.login import USER_ENV, choose_user, users_table
 from retail_agent.shared.settings import Settings, get_settings
 
@@ -26,6 +27,9 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--list-users", action="store_true", help="show who you can sign in as, then exit"
     )
+    parser.add_argument(
+        "--debug", action="store_true", help="log everything and show full error details"
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser.parse_args(argv)
 
@@ -38,17 +42,25 @@ def main(
 ) -> int:
     args = parse_args(argv)
     console = console or Console()
-    settings = settings or get_settings()
-    directory = load_user_directory(settings.config_dir / ACCESS_FILE)
+    try:
+        settings = settings or get_settings()
+        setup_logging(settings.log_level, debug=args.debug)
+        directory = load_user_directory(settings.config_dir / ACCESS_FILE)
 
-    if args.list_users:
-        console.print(users_table(directory))
-        return 0
+        if args.list_users:
+            console.print(users_table(directory))
+            return 0
 
-    user = choose_user(directory, console, requested=args.user)
-    with console.status("Starting up...", spinner="dots"):
-        app = build_app(settings)
-    ChatLoop(app.agent, AgentSession(user), console).run()
+        user = choose_user(directory, console, requested=args.user)
+        with console.status("Starting up...", spinner="dots"):
+            app = build_app(settings)
+    except (EOFError, KeyboardInterrupt):
+        console.print("\n[dim]Bye![/]")
+        return 130
+    except Exception as error:
+        return show_startup_error(console, error, debug=args.debug)
+
+    ChatLoop(app.agent, AgentSession(user), console, debug=args.debug).run()
     return 0
 
 

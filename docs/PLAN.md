@@ -166,7 +166,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(bootstrap): wire adapters to ports in composition root`
 - [x] `feat(cli): add simulated login via --user and access.yaml`
 - [x] `feat(cli): add interactive chat with rich rendering`
-- [ ] `feat(cli): show friendly errors instead of crashing`
+- [x] `feat(cli): show friendly errors instead of crashing`
 
 ### M6: Reports and destructive operations
 - [ ] `feat(persistence): add SQLite schema migrations`

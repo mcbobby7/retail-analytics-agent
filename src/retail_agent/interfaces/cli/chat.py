@@ -4,6 +4,7 @@ Anything starting with ``/`` is a command for the CLI itself (help, show the
 SQL, clear the conversation...). Everything else goes to the agent.
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -14,7 +15,10 @@ from rich.panel import Panel
 from rich.syntax import Syntax
 
 from retail_agent.application.agent.graph import AgentReply, AgentSession, ReplyStatus
+from retail_agent.interfaces.cli.errors import BUG_MESSAGE
 from retail_agent.interfaces.cli.login import describe_access
+
+logger = logging.getLogger(__name__)
 
 PROMPT = "[bold cyan]you>[/] "
 EXIT_WORDS = frozenset({"/exit", "/quit", "exit", "quit", "bye"})
@@ -69,6 +73,7 @@ class ChatLoop:
     session: AgentSession
     console: Console
     read: Callable[[str], str] | None = None
+    debug: bool = False
     last_reply: AgentReply | None = None
     commands: dict[str, tuple[str, Handler]] = field(default_factory=dict)
 
@@ -97,7 +102,11 @@ class ChatLoop:
             if line.lower() in EXIT_WORDS:
                 break
             if line.startswith("/"):
-                self._command(line)
+                try:
+                    self._command(line)
+                except Exception:
+                    logger.exception("command %r failed", line)
+                    self.console.print(f"[red]{BUG_MESSAGE}[/]")
             else:
                 self.ask(line)
         self.console.print("[dim]Bye![/]")
@@ -108,8 +117,20 @@ class ChatLoop:
         return self.console.input(PROMPT)
 
     def ask(self, question: str) -> AgentReply:
-        with self.console.status("Looking into it...", spinner="dots"):
-            reply = self.agent.ask(question, self.session)
+        try:
+            with self.console.status("Looking into it...", spinner="dots"):
+                reply = self.agent.ask(question, self.session)
+        except KeyboardInterrupt:
+            reply = AgentReply(
+                "Stopped. Ask something else whenever you're ready.", ReplyStatus.FAILED
+            )
+        except Exception:
+            # A bug, since the agent turns expected failures into replies itself.
+            # Log it, apologise, and keep the chat going.
+            logger.exception("unexpected error answering %r", question)
+            if self.debug:
+                self.console.print_exception()
+            reply = AgentReply(BUG_MESSAGE, ReplyStatus.FAILED)
         self.last_reply = reply
         self.show(reply)
         return reply
