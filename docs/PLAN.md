@@ -136,7 +136,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(semantic): add thelook semantic model definitions`
 - [x] `feat(semantic): load YAML into domain SemanticModel`
 - [x] `feat(semantic): resolve join paths between entities`
-- [ ] `feat(semantic): compile QuerySpec to BigQuery SQL with sqlglot`
+- [x] `feat(semantic): compile QuerySpec to BigQuery SQL with sqlglot`
 - [ ] `feat(semantic): enforce brand scope, PII exclusion and minimum group size in compiler`
 - [ ] `test(semantic): add snapshot tests for compiled SQL`
 - [ ] `docs: add ADR-002 (hybrid semantic layer) and ADR-003 (knowledge graph rejected)`
