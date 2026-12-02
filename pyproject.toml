@@ -52,6 +52,8 @@ python_version = "3.11"
 strict = true
 files = ["src", "tests"]
 plugins = ["pydantic.mypy"]
+# google-api-core's exception classes have no type hints.
+untyped_calls_exclude = ["google.api_core.exceptions"]
 
 [[tool.mypy.overrides]]
 # Supplied with the assignment and kept as-is, so it isn't held to our strict rules.

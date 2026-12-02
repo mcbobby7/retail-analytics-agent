@@ -39,3 +39,33 @@ class SqlQuery:
     sql: str
     parameters: tuple[QueryParameter, ...] = ()
     columns: tuple[OutputColumn, ...] = ()
+
+
+# Plain values only, so results are easy to mask, log and hand to the model.
+CellValue = str | int | float | bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class QueryResult:
+    columns: tuple[str, ...]
+    rows: tuple[tuple[CellValue, ...], ...]
+    bytes_processed: int = 0
+    # True when there were more rows than the row cap and the rest were dropped.
+    truncated: bool = False
+    job_id: str = ""
+
+    def __post_init__(self) -> None:
+        width = len(self.columns)
+        if any(len(row) != width for row in self.rows):
+            raise ValueError("Every row must have one value per column.")
+
+    @property
+    def row_count(self) -> int:
+        return len(self.rows)
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.rows
+
+    def as_dicts(self) -> list[dict[str, CellValue]]:
+        return [dict(zip(self.columns, row, strict=True)) for row in self.rows]

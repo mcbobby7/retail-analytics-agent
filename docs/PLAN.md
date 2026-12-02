@@ -144,7 +144,7 @@ Checkboxes are ticked as work lands.
 ### M3: Data access and privacy
 - [x] `chore(bigquery): add provided BigQueryRunner unchanged`
 - [x] `refactor(analytics): move compiled query types into the domain`
-- [ ] `feat(bigquery): add SafeQueryRunner with dry run, byte cap, timeout and row cap`
+- [x] `feat(bigquery): add SafeQueryRunner with dry run, byte cap, timeout and row cap`
 - [ ] `feat(sql): add fallback SQL validator (select-only, table allowlist, PII, aggregate-only, scope injection)`
 - [ ] `feat(privacy): mask PII and pseudonymize user IDs in results before they reach the LLM`
 - [ ] `feat(privacy): suppress result groups below the minimum size`
