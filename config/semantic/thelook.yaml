@@ -1,0 +1,150 @@
+# Semantic model for bigquery-public-data.thelook_ecommerce
+#
+# This is the "menu" the agent orders from. The model picks metrics and
+# dimensions by name and the compiler turns that into SQL, so:
+#   - anything not listed here can't be queried through the semantic layer
+#   - every metric means the same thing in every answer and report
+#
+# Personal data (names, email, addresses, coordinates) is deliberately not
+# listed. Privacy rules are in config/privacy.yaml.
+
+entities:
+  order_items:
+    table: order_items
+    key: id
+    description: One row per item sold. The main fact table for sales.
+  orders:
+    table: orders
+    key: order_id
+    description: One row per order.
+  products:
+    table: products
+    key: id
+    description: Product catalogue with brand, category, department, cost and price.
+  users:
+    table: users
+    key: id
+    description: Customers and their demographics.
+
+# How tables connect. The compiler finds the shortest path between the tables a
+# query needs, so this list is effectively the join graph.
+joins:
+  - [order_items.order_id, orders.order_id]
+  - [order_items.product_id, products.id]
+  - [order_items.user_id, users.id]
+  - [orders.user_id, users.id]
+
+dimensions:
+  # --- Product ---
+  products.brand:
+    description: Product brand. Managers can only see their own brands.
+  products.category:
+    description: Product category, e.g. Jeans, Outerwear & Coats, Sweaters.
+  products.department:
+    description: Men or Women.
+  products.name:
+    description: Product name.
+
+  # --- Order ---
+  order_items.status:
+    description: Item status, e.g. Complete, Shipped, Processing, Cancelled, Returned.
+  order_items.created_at:
+    kind: time
+    grains: [day, week, month, quarter, year]
+    description: When the item was ordered. The default date for sales questions.
+
+  # --- Customer (demographics are aggregate-only, see privacy.yaml) ---
+  order_items.user_id:
+    description: >-
+      Customer id, for questions like "who are our top customers". Replaced by a
+      stable pseudonym before results reach the model or the screen.
+  users.country:
+    description: Customer country.
+  users.state:
+    description: Customer state or region.
+  users.city:
+    description: Customer city.
+  users.gender:
+    description: Customer gender (M or F).
+  users.age_group:
+    sql: >-
+      CASE
+        WHEN users.age < 25 THEN 'Under 25'
+        WHEN users.age < 35 THEN '25-34'
+        WHEN users.age < 45 THEN '35-44'
+        WHEN users.age < 55 THEN '45-54'
+        ELSE '55+'
+      END
+    description: Customer age band.
+  users.traffic_source:
+    description: How the customer found the store, e.g. Search, Organic, Facebook, Email.
+  users.created_at:
+    kind: time
+    grains: [day, week, month, quarter, year]
+    description: When the customer signed up.
+
+metrics:
+  revenue:
+    sql: SUM(order_items.sale_price)
+    filter: order_items.status NOT IN ('Cancelled', 'Returned')
+    description: Net revenue from items that weren't cancelled or returned.
+  gross_margin:
+    sql: SUM(order_items.sale_price - products.cost)
+    filter: order_items.status NOT IN ('Cancelled', 'Returned')
+    description: Revenue minus product cost, for items that weren't cancelled or returned.
+  orders_count:
+    sql: COUNT(DISTINCT order_items.order_id)
+    filter: order_items.status != 'Cancelled'
+    description: Number of orders placed, not counting cancelled items.
+  customers:
+    sql: COUNT(DISTINCT order_items.user_id)
+    filter: order_items.status != 'Cancelled'
+    description: Number of distinct customers who ordered.
+  items_sold:
+    sql: COUNT(order_items.id)
+    filter: order_items.status NOT IN ('Cancelled', 'Returned')
+    description: Items sold and kept by the customer.
+  total_items:
+    sql: COUNT(order_items.id)
+    description: Every item ordered, whatever happened to it afterwards.
+  returned_items:
+    sql: COUNT(order_items.id)
+    filter: order_items.status = 'Returned'
+    description: Items that were returned.
+  cancelled_items:
+    sql: COUNT(order_items.id)
+    filter: order_items.status = 'Cancelled'
+    description: Items that were cancelled.
+
+  # --- Derived from the metrics above ---
+  avg_order_value:
+    sql: SAFE_DIVIDE(revenue, orders_count)
+    depends_on: [revenue, orders_count]
+    description: Average net revenue per order.
+  revenue_per_customer:
+    sql: SAFE_DIVIDE(revenue, customers)
+    depends_on: [revenue, customers]
+    description: Average net revenue per customer.
+  avg_selling_price:
+    sql: SAFE_DIVIDE(revenue, items_sold)
+    depends_on: [revenue, items_sold]
+    description: Average price per item sold.
+  margin_pct:
+    sql: SAFE_DIVIDE(gross_margin, revenue)
+    depends_on: [gross_margin, revenue]
+    description: Gross margin as a share of revenue (0 to 1).
+  return_rate:
+    sql: SAFE_DIVIDE(returned_items, total_items)
+    depends_on: [returned_items, total_items]
+    description: Share of ordered items that were returned (0 to 1).
+  cancellation_rate:
+    sql: SAFE_DIVIDE(cancelled_items, total_items)
+    depends_on: [cancelled_items, total_items]
+    description: Share of ordered items that were cancelled (0 to 1).
+
+# Rules the compiler always applies, whatever the model asks for.
+security:
+  # Managers only see rows where this dimension is one of their brands.
+  scope_dimension: products.brand
+  # Counted to hide demographic groups that are too small (see privacy.yaml).
+  person_key: order_items.user_id

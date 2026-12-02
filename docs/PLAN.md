@@ -133,7 +133,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(knowledge): add Trio entity`
 
 ### M2: Semantic layer
-- [ ] `feat(semantic): add thelook semantic model definitions`
+- [x] `feat(semantic): add thelook semantic model definitions`
 - [ ] `feat(semantic): load YAML into domain SemanticModel`
 - [ ] `feat(semantic): resolve join paths between entities`
 - [ ] `feat(semantic): compile QuerySpec to BigQuery SQL with sqlglot`
