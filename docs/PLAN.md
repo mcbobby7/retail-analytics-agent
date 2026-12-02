@@ -149,7 +149,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(privacy): mask PII and pseudonymize user IDs in results before they reach the LLM`
 - ~~`feat(privacy): suppress result groups below the minimum size`~~ Dropped: small groups are already hidden inside the query (the compiler's `HAVING COUNT(DISTINCT user_id) >= @min_group_size` from M2), and custom SQL can't touch demographics at all. Filtering afterwards wouldn't work anyway, because a result doesn't say how many people are behind each row.
 - [x] `feat(bigquery): add cached schema introspection`
-- [ ] `test(integration): add BigQuery smoke tests skipped without credentials`
+- [x] `test(integration): add BigQuery smoke tests skipped without credentials`
 
 ### M4: LLM and agent core
 - [ ] `feat(llm): add LLM port and Gemini adapter with structured output and external credentials`
