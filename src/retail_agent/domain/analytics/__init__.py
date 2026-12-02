@@ -1,5 +1,6 @@
 """Analytics context: the semantic layer and turning questions into safe queries."""
 
+from retail_agent.domain.analytics.joins import JoinStep, plan_joins
 from retail_agent.domain.analytics.model import SemanticModel
 from retail_agent.domain.analytics.query import (
     DateRange,
@@ -32,6 +33,7 @@ __all__ = [
     "FilterOp",
     "InvalidQuerySpecError",
     "Join",
+    "JoinStep",
     "Metric",
     "MetricKind",
     "OrderBy",
@@ -40,4 +42,5 @@ __all__ = [
     "SemanticModel",
     "TimeGrain",
     "TimeWindow",
+    "plan_joins",
 ]

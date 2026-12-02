@@ -15,6 +15,7 @@ import difflib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
+from retail_agent.domain.analytics.joins import JoinStep, UnreachableEntityError, plan_joins
 from retail_agent.domain.analytics.query import InvalidQuerySpecError, QuerySpec
 from retail_agent.domain.analytics.semantic import (
     ColumnRef,
@@ -156,3 +157,45 @@ class SemanticModel:
         for name in spec.referenced_dimensions:
             needed.add(self.dimension(name).entity)
         return frozenset(needed)
+
+    # --- Joins ---
+
+    def root_entity(self, spec: QuerySpec) -> str:
+        """The table the query starts from.
+
+        It has to be a table every requested metric is computed on, otherwise
+        joining one metric's table onto another's would multiply rows and
+        inflate the numbers. If there's more than one candidate, the best
+        connected one wins (the fact table everything else hangs off).
+        """
+        candidates: set[str] | None = None
+        for name in spec.metrics:
+            for base in self.base_metrics(name):
+                candidates = (
+                    set(base.entities) if candidates is None else candidates & base.entities
+                )
+        if not candidates:
+            raise InvalidQuerySpecError(
+                f"The metrics {', '.join(spec.metrics)} come from different tables and can't "
+                "be combined in one query. Ask for them in separate queries."
+            )
+
+        def connections(entity: str) -> int:
+            return sum(1 for join in self.joins if entity in join.entities)
+
+        return max(sorted(candidates), key=connections)
+
+    def join_plan(
+        self, spec: QuerySpec, *, also_needs: Iterable[str] = ()
+    ) -> tuple[str, tuple[JoinStep, ...]]:
+        """The starting table and the joins needed to reach everything the query uses.
+
+        ``also_needs`` lets the compiler pull in tables for its own rules, like
+        the brand table for a manager's access filter.
+        """
+        root = self.root_entity(spec)
+        needed = self.entities_for(spec) | set(also_needs)
+        try:
+            return root, plan_joins(root, needed, self.joins)
+        except UnreachableEntityError as error:
+            raise InvalidQuerySpecError(str(error)) from None
