@@ -1,5 +1,6 @@
 """Analytics context: the semantic layer and turning questions into safe queries."""
 
+from retail_agent.domain.analytics.model import SemanticModel
 from retail_agent.domain.analytics.query import (
     DateRange,
     Filter,
@@ -36,6 +37,7 @@ __all__ = [
     "OrderBy",
     "QuerySpec",
     "RelativeRange",
+    "SemanticModel",
     "TimeGrain",
     "TimeWindow",
 ]

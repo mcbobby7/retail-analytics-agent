@@ -134,7 +134,7 @@ Checkboxes are ticked as work lands.
 
 ### M2: Semantic layer
 - [x] `feat(semantic): add thelook semantic model definitions`
-- [ ] `feat(semantic): load YAML into domain SemanticModel`
+- [x] `feat(semantic): load YAML into domain SemanticModel`
 - [ ] `feat(semantic): resolve join paths between entities`
 - [ ] `feat(semantic): compile QuerySpec to BigQuery SQL with sqlglot`
 - [ ] `feat(semantic): enforce brand scope, PII exclusion and minimum group size in compiler`
