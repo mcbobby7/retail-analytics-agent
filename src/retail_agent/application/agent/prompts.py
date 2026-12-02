@@ -52,6 +52,22 @@ Answer the question using only the query results below. Guidelines:
 """
 
 
+REPAIR = """\
+One step of a data analysis plan didn't work. Fix it.
+
+- If there's an error, it says what's wrong. Change only what's needed, using names from the
+  menu below exactly as written.
+- If the query returned no rows, check the filters and time range. Filter values are case
+  sensitive (brands are like "Levi's", statuses like "Complete"). If an empty result is
+  plausibly correct, set give_up to true.
+- If the step can't work at all (the data simply doesn't exist), set give_up to true.
+
+Today is {today}. The person asking is {who}.
+
+{menu}
+"""
+
+
 def who(user: User) -> str:
     if user.scope.unrestricted:
         return f"{user.display_name} ({user.role.value}, can see all brands)"
@@ -61,6 +77,14 @@ def who(user: User) -> str:
 
 def planner_prompt(*, menu: str, user: User, today: date, max_steps: int) -> str:
     return PLANNER.format(today=today.isoformat(), who=who(user), max_steps=max_steps, menu=menu)
+
+
+def repair_prompt(*, menu: str, user: User, today: date) -> str:
+    return REPAIR.format(today=today.isoformat(), who=who(user), menu=menu)
+
+
+def repair_message(question: str, step_json: str, problem: str) -> str:
+    return f"Question: {question}\n\nStep that didn't work:\n{step_json}\n\nProblem: {problem}"
 
 
 def answer_prompt(*, today: date) -> str:

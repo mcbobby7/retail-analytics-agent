@@ -125,3 +125,17 @@ class Plan(BaseModel):
         default="", description="What to say for clarify, out_of_scope or chat. Empty otherwise."
     )
     steps: list[QueryStep] = Field(default_factory=list, max_length=MAX_STEPS)
+
+
+class Repair(BaseModel):
+    """The repair step's reply: a corrected step, or a reason to stop trying."""
+
+    give_up: bool = Field(
+        default=False,
+        description=(
+            "true if the step can't be fixed, or if an empty result is genuinely correct "
+            "(for example no sales in that period)"
+        ),
+    )
+    reason: str = Field(default="", description="One short line on what was wrong")
+    step: QueryStep | None = Field(default=None, description="The corrected step")

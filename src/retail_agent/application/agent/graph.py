@@ -4,7 +4,11 @@
       │
     plan ───clarify / out of scope / chat─────────► END
       │
-    execute ──refused or nothing worked───────────► END
+    execute
+      │
+    review ──refused, or nothing worked───────────► END
+      │  ▲
+      │  └── repair (a fixable error or an empty result, at most twice)
       │
     answer ───────────────────────────────────────► END
 
@@ -12,6 +16,14 @@ A normal question costs two LLM calls: one to plan, one to write the answer.
 The guard costs nothing. If the plan says the question is out of scope or too
 vague, we reply straight away and the answer call is skipped. If every query
 failed, we explain without asking the model to dress it up.
+
+Self-correction is bounded on purpose. A step that failed with an error the
+model can fix (an unknown metric, bad SQL) or that came back empty gets one
+repair call, which sees the error and returns a corrected step. There are at
+most ``MAX_REPAIRS`` per question, and a repair only happens if there's still
+a call left for the answer afterwards, so the call budget is never blown by
+retries. The repair can also say "the empty result is genuinely correct",
+in which case we keep it and move on.
 
 Each node is a plain method that takes the state and returns the fields it
 changed, so the logic is easy to unit test and the graph only handles flow.
@@ -29,7 +41,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from retail_agent.application.agent import prompts
 from retail_agent.application.agent.guard import GuardVerdict, InputGuard
-from retail_agent.application.agent.schemas import MAX_STEPS, Plan, QueryStep
+from retail_agent.application.agent.schemas import MAX_STEPS, Plan, QueryStep, Repair
 from retail_agent.application.agent.tools import AnalyticsTools, ToolOutcome, ToolStatus
 from retail_agent.application.budget import BudgetedLLM, QuestionUsage
 from retail_agent.application.llm import LLMMessage, LLMRequest
@@ -83,12 +95,22 @@ class AgentState(TypedDict, total=False):
     session: AgentSession
     verdict: GuardVerdict
     plan: Plan
+    # The steps as they stand now. Repairs replace entries here.
+    steps: list[QueryStep]
     outcomes: list[ToolOutcome]
+    repairs: int
+    # Indexes of empty results the repair step confirmed are genuinely empty.
+    accepted: list[int]
     answer: str
     status: ReplyStatus
 
 
 Route = Literal["continue", "stop"]
+ReviewRoute = Literal["answer", "repair", "stop"]
+
+MAX_REPAIRS = 2
+# A repair is only worth it if there's still a call left for the answer after it.
+CALLS_NEEDED_FOR_REPAIR = 2
 
 
 class AnalyticsAgent:
@@ -113,12 +135,18 @@ class AnalyticsAgent:
         graph.add_node("guard", self.guard_node)
         graph.add_node("plan", self.plan_node)
         graph.add_node("execute", self.execute_node)
+        graph.add_node("review", self.review_node)
+        graph.add_node("repair", self.repair_node)
         graph.add_node("answer", self.answer_node)
 
         graph.add_edge(START, "guard")
         graph.add_conditional_edges("guard", self._route, {"continue": "plan", "stop": END})
         graph.add_conditional_edges("plan", self._route, {"continue": "execute", "stop": END})
-        graph.add_conditional_edges("execute", self._route, {"continue": "answer", "stop": END})
+        graph.add_edge("execute", "review")
+        graph.add_conditional_edges(
+            "review", self._after_review, {"answer": "answer", "repair": "repair", "stop": END}
+        )
+        graph.add_edge("repair", "review")
         graph.add_edge("answer", END)
         return graph.compile()
 
@@ -126,6 +154,24 @@ class AnalyticsAgent:
     def _route(state: AgentState) -> Route:
         # A node that has decided the reply sets "status"; that ends the run.
         return "stop" if "status" in state else "continue"
+
+    def _after_review(self, state: AgentState) -> ReviewRoute:
+        if "status" in state:
+            return "stop"
+        return "repair" if self._next_to_repair(state) is not None else "answer"
+
+    def _next_to_repair(self, state: AgentState) -> int | None:
+        if state.get("repairs", 0) >= MAX_REPAIRS:
+            return None
+        if self._llm.usage.remaining < CALLS_NEEDED_FOR_REPAIR:
+            return None
+        accepted = set(state.get("accepted", []))
+        for index, outcome in enumerate(state["outcomes"]):
+            if outcome.status is ToolStatus.FIXABLE:
+                return index
+            if outcome.is_empty and index not in accepted:
+                return index
+        return None
 
     # --- Entry point ---
 
@@ -183,22 +229,60 @@ class AnalyticsAgent:
 
     def execute_node(self, state: AgentState) -> AgentState:
         session = state["session"]
-        outcomes = [self._run_step(step, session) for step in state["plan"].steps]
+        steps = list(state["plan"].steps)
+        outcomes = [self._run_step(step, session) for step in steps]
+        return {"steps": steps, "outcomes": outcomes, "repairs": 0, "accepted": []}
 
+    def review_node(self, state: AgentState) -> AgentState:
+        outcomes = state["outcomes"]
         refused = next((o for o in outcomes if o.status is ToolStatus.REFUSED), None)
         if refused:
-            return {
-                "outcomes": outcomes,
-                "answer": refused.user_message,
-                "status": ReplyStatus.REFUSED,
-            }
+            return {"answer": refused.user_message, "status": ReplyStatus.REFUSED}
+        if self._next_to_repair(state) is not None:
+            return {}
         if not any(o.ok for o in outcomes):
-            return {
-                "outcomes": outcomes,
-                "answer": self._failure_message(outcomes),
-                "status": ReplyStatus.FAILED,
-            }
-        return {"outcomes": outcomes}
+            return {"answer": self._failure_message(outcomes), "status": ReplyStatus.FAILED}
+        return {}
+
+    def repair_node(self, state: AgentState) -> AgentState:
+        index = self._next_to_repair(state)
+        assert index is not None  # the router only sends us here when there's work
+        session = state["session"]
+        steps = list(state["steps"])
+        outcomes = list(state["outcomes"])
+        failed = outcomes[index]
+        problem = (
+            failed.error_for_model
+            if failed.status is ToolStatus.FIXABLE
+            else "The query ran but returned no rows."
+        )
+        system = prompts.repair_prompt(
+            menu=self._tools.describe_schema(), user=session.user, today=self._today()
+        )
+        message = prompts.repair_message(
+            state["question"], steps[index].model_dump_json(exclude_none=True), problem
+        )
+        request = LLMRequest(
+            system=system,
+            messages=(LLMMessage("user", message),),
+            response_schema=Repair,
+            purpose="repair",
+        )
+        repair = self._llm.generate(request).parse(Repair)
+        repairs = state.get("repairs", 0) + 1
+        logger.info(
+            "repaired step %d", index, extra={"give_up": repair.give_up, "problem": problem}
+        )
+
+        if repair.give_up or repair.step is None:
+            if failed.is_empty:
+                return {"repairs": repairs, "accepted": [*state.get("accepted", []), index]}
+            # Can't be fixed. Leave it failed and stop trying.
+            return {"repairs": MAX_REPAIRS}
+
+        steps[index] = repair.step
+        outcomes[index] = self._run_step(repair.step, session)
+        return {"steps": steps, "outcomes": outcomes, "repairs": repairs}
 
     def answer_node(self, state: AgentState) -> AgentState:
         results = [o.for_model() for o in state["outcomes"]]
