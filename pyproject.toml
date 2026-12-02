@@ -10,5 +10,41 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.17",
+    "mypy>=2.4",
+    "pytest>=9.2",
+    "pre-commit>=4.7",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/retail_agent"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # import sorting
+    "B",       # likely bugs
+    "UP",      # modern Python syntax
+    "SIM",     # simpler code
+    "RUF",     # ruff's own rules
+]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: needs real GCP or Gemini credentials, skipped otherwise",
+]
