@@ -1,65 +1,17 @@
 """The agent's data tools, with the real compiler and validator but a fake BigQuery."""
 
-from dataclasses import dataclass, field
-from datetime import date
-from pathlib import Path
-
 import pytest
 
 from retail_agent.application.agent.schemas import MetricsQueryInput
 from retail_agent.application.agent.tools import AnalyticsTools, ToolStatus
-from retail_agent.domain.access import User
-from retail_agent.domain.analytics import SqlQuery
 from retail_agent.domain.analytics.sql import QueryResult
-from retail_agent.domain.privacy import Pseudonymizer, PseudonymVault, ResultMasker
-from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
-from retail_agent.infrastructure.semantic.compiler import SemanticCompiler
-from retail_agent.infrastructure.semantic.yaml_loader import load_semantic_model
-from retail_agent.infrastructure.sql.validator import FallbackSqlValidator
+from retail_agent.domain.privacy import PseudonymVault
 from retail_agent.shared.errors import ExternalServiceError, QueryRejectedError
-
-CONFIG = Path(__file__).parents[4] / "config"
-MODEL = load_semantic_model(CONFIG / "semantic" / "thelook.yaml")
-PRIVACY = load_privacy_policy(CONFIG / "privacy.yaml")
-DATASET = "bigquery-public-data.thelook_ecommerce"
-CEO = User.ceo("ceo", "Dana")
-SAM = User.manager("mgr", "Sam", ["Levi's"])
-
-
-@dataclass
-class FakeRunner:
-    result: QueryResult | Exception = field(
-        default_factory=lambda: QueryResult(("category", "revenue"), (("Jeans", 10.0),))
-    )
-    queries: list[SqlQuery] = field(default_factory=list)
-
-    def run(self, query: SqlQuery) -> QueryResult:
-        self.queries.append(query)
-        if isinstance(self.result, Exception):
-            raise self.result
-        return self.result
-
-
-class FakeSchema:
-    def describe(self) -> str:
-        return "orders:\n  order_id INTEGER"
+from tests.unit.application.agent.fakes import CEO, SAM, FakeRunner, make_tools
 
 
 def tools(runner: FakeRunner | None = None) -> tuple[AnalyticsTools, FakeRunner]:
-    runner = runner or FakeRunner()
-    return (
-        AnalyticsTools(
-            model=MODEL,
-            privacy=PRIVACY,
-            compiler=SemanticCompiler(MODEL, PRIVACY, DATASET),
-            validator=FallbackSqlValidator(PRIVACY, DATASET, frozenset(MODEL.entities)),
-            runner=runner,
-            masker=ResultMasker(PRIVACY, Pseudonymizer(b"k" * 32)),
-            schema=FakeSchema(),
-            today=lambda: date(2026, 12, 2),
-        ),
-        runner,
-    )
+    return make_tools(runner)
 
 
 # --- describe_schema ---
@@ -147,7 +99,7 @@ def test_another_brand_is_refused_with_a_message_for_the_person() -> None:
 
 
 def test_customer_ids_are_masked_and_follow_ups_use_the_real_id() -> None:
-    runner = FakeRunner(QueryResult(("user_id", "revenue"), ((4242, 99.0),)))
+    runner = FakeRunner([QueryResult(("user_id", "revenue"), ((4242, 99.0),))])
     t, _ = tools(runner)
     vault = PseudonymVault()
 
@@ -205,7 +157,7 @@ def test_run_sql_refuses_pii() -> None:
 
 
 def test_bigquery_rejecting_the_sql_is_fixable() -> None:
-    t, _ = tools(FakeRunner(QueryRejectedError("Unrecognized name: foo")))
+    t, _ = tools(FakeRunner([QueryRejectedError("Unrecognized name: foo")]))
 
     outcome = t.run_sql("SELECT order_id FROM orders", user=CEO, vault=PseudonymVault())
 
@@ -214,7 +166,7 @@ def test_bigquery_rejecting_the_sql_is_fixable() -> None:
 
 
 def test_bigquery_being_down_is_a_failure() -> None:
-    t, _ = tools(FakeRunner(ExternalServiceError("bigquery", "503")))
+    t, _ = tools(FakeRunner([ExternalServiceError("bigquery", "503")]))
 
     outcome = t.run_sql("SELECT order_id FROM orders", user=CEO, vault=PseudonymVault())
 
@@ -223,7 +175,7 @@ def test_bigquery_being_down_is_a_failure() -> None:
 
 
 def test_bugs_are_not_swallowed() -> None:
-    t, _ = tools(FakeRunner(RuntimeError("bug")))
+    t, _ = tools(FakeRunner([RuntimeError("bug")]))
 
     with pytest.raises(RuntimeError):
         t.run_sql("SELECT order_id FROM orders", user=CEO, vault=PseudonymVault())
@@ -234,7 +186,7 @@ def test_bugs_are_not_swallowed() -> None:
 
 def test_long_results_are_cut_down_for_the_model() -> None:
     rows = tuple((f"cat{i}", float(i)) for i in range(80))
-    t, _ = tools(FakeRunner(QueryResult(("category", "revenue"), rows, truncated=True)))
+    t, _ = tools(FakeRunner([QueryResult(("category", "revenue"), rows, truncated=True)]))
 
     text = t.query_metrics(
         {"metrics": ["revenue"], "dimensions": ["products.category"]},

@@ -15,6 +15,7 @@ dependencies = [
     "sqlglot>=30.0",
     "google-cloud-bigquery[pandas]>=3.47",
     "google-genai>=3.6",
+    "langgraph>=1.2",
 ]
 
 [project.optional-dependencies]

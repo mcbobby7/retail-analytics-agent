@@ -157,7 +157,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(llm): enforce per-question LLM call budget`
 - [x] `feat(agent): add describe_schema, query_metrics and run_sql tools`
 - [x] `feat(agent): add rule-based input guard for out-of-scope, prompt-injection and PII-extraction requests`
-- [ ] `feat(agent): add LangGraph orchestrator (guard → plan → execute → answer)`
+- [x] `feat(agent): add LangGraph orchestrator (guard → plan → execute → answer)`
 - [ ] `feat(agent): add bounded self-correction for SQL errors and empty results`
 - [ ] `feat(agent): add output PII scrubber as final safety net`
 - [ ] `feat(agent): add per-session conversation memory`

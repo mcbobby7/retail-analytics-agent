@@ -95,3 +95,33 @@ class MetricsQueryInput(BaseModel):
                 raise InvalidQuerySpecError("Use either a named range or start/end, not both.")
             return TimeWindow(t.dimension, grain, DateRange(t.start, t.end))
         return TimeWindow(t.dimension, grain, RelativeRange(t.range or "all_time"))
+
+
+# --- The plan ---
+
+Intent = Literal["analysis", "clarify", "out_of_scope", "chat"]
+MAX_STEPS = 3
+
+
+class QueryStep(BaseModel):
+    tool: Literal["query_metrics", "run_sql"]
+    purpose: str = Field(description="One short line on what this query is for")
+    metrics_query: MetricsQueryInput | None = Field(
+        default=None, description="Required when tool is query_metrics"
+    )
+    sql: str | None = Field(default=None, description="Required when tool is run_sql")
+
+
+class Plan(BaseModel):
+    """What the planner decides to do with a question."""
+
+    intent: Intent = Field(
+        description=(
+            "analysis: needs data. clarify: too vague to answer, ask one question. "
+            "out_of_scope: not about this business's data. chat: greetings and thanks."
+        )
+    )
+    reply: str = Field(
+        default="", description="What to say for clarify, out_of_scope or chat. Empty otherwise."
+    )
+    steps: list[QueryStep] = Field(default_factory=list, max_length=MAX_STEPS)
