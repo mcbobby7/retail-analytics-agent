@@ -7,10 +7,17 @@ import pytest
 from retail_agent.application.reports.delete_reports import DeleteReports
 from retail_agent.application.reports.intents import DeleteIntent, DeleteTarget
 from retail_agent.domain.access import User
-from retail_agent.domain.reports import ConversationId, DeletionStatus, Report
+from retail_agent.domain.reports import (
+    ConfirmationMismatchError,
+    ConversationId,
+    DeletionNotPendingError,
+    DeletionRequest,
+    DeletionStatus,
+    Report,
+)
 from retail_agent.infrastructure.persistence.report_repository import SqliteReportRepository
 from retail_agent.infrastructure.persistence.sqlite import open_database
-from retail_agent.shared.errors import NotFoundError
+from retail_agent.shared.errors import AccessDeniedError, NotFoundError
 
 NOW = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
 SAM = User.manager("denim", "Sam", ["Levi's", "Lee"])
@@ -115,3 +122,98 @@ def test_nothing_matching_says_so(repo: SqliteReportRepository) -> None:
     assert caught.value.user_message == (
         "You don't have any reports mentioning Nike, so there's nothing to delete."
     )
+
+
+# --- Confirming and deleting ---
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = NOW
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def preview(
+    repo: SqliteReportRepository, clock: Clock, entity: str = "Levi's"
+) -> tuple[DeleteReports, DeletionRequest]:
+    reports = DeleteReports(repo, now=clock)
+    return reports, reports.preview(SAM, DeleteIntent(DeleteTarget.MENTIONING, entity), HERE)
+
+
+def test_typing_the_phrase_deletes_exactly_the_listed_reports(
+    repo: SqliteReportRepository,
+) -> None:
+    reports, request = preview(repo, Clock())
+
+    result = reports.confirm(request, user=SAM, typed="Delete 2 Reports")
+
+    assert result.deleted == 2
+    assert result.message == "Deleted 2 reports. This can't be undone."
+    assert titles(list(repo.list_for_owner(SAM.id))) == ["Lee only", "Leeds stores"]
+    assert len(repo.list_for_owner(PRIYA.id)) == 1
+
+
+@pytest.mark.parametrize("typed", ["yes", "y", "delete", "delete 3 reports", "", "confirm"])
+def test_anything_but_the_exact_phrase_deletes_nothing(
+    repo: SqliteReportRepository, typed: str
+) -> None:
+    reports, request = preview(repo, Clock())
+
+    with pytest.raises(ConfirmationMismatchError) as caught:
+        reports.confirm(request, user=SAM, typed=typed)
+
+    assert "delete 2 reports" in caught.value.user_message
+    assert len(repo.list_for_owner(SAM.id)) == 4
+
+
+def test_an_expired_request_deletes_nothing(repo: SqliteReportRepository) -> None:
+    clock = Clock()
+    reports, request = preview(repo, clock)
+    clock.now = NOW + timedelta(minutes=6)
+
+    with pytest.raises(DeletionNotPendingError):
+        reports.confirm(request, user=SAM, typed=request.confirmation_phrase)
+
+    assert len(repo.list_for_owner(SAM.id)) == 4
+
+
+def test_only_the_person_who_asked_can_confirm(repo: SqliteReportRepository) -> None:
+    reports, request = preview(repo, Clock())
+
+    with pytest.raises(AccessDeniedError):
+        reports.confirm(request, user=PRIYA, typed=request.confirmation_phrase)
+
+    assert len(repo.list_for_owner(SAM.id)) == 4
+
+
+def test_a_report_saved_after_the_preview_is_not_deleted(repo: SqliteReportRepository) -> None:
+    reports, request = preview(repo, Clock())
+    late = add(repo, SAM, "New Levi's report", entities=("Levi's",), minutes=10)
+
+    reports.confirm(request, user=SAM, typed=request.confirmation_phrase)
+
+    assert repo.get(late.id) is not None
+
+
+def test_reports_already_gone_are_reported_honestly(repo: SqliteReportRepository) -> None:
+    reports, request = preview(repo, Clock())
+    _, first_only = preview(repo, Clock(), entity="Lee")  # "Denim overview" and "Lee only"
+    reports.confirm(first_only, user=SAM, typed=first_only.confirmation_phrase)
+
+    result = reports.confirm(request, user=SAM, typed=request.confirmation_phrase)
+
+    assert result.deleted == 1
+    assert "1 of the ones listed had already been deleted" in result.message
+
+
+def test_cancelling_deletes_nothing(repo: SqliteReportRepository) -> None:
+    reports, request = preview(repo, Clock())
+
+    cancelled = reports.cancel(request, user=SAM)
+
+    assert cancelled.status is DeletionStatus.CANCELLED
+    with pytest.raises(DeletionNotPendingError):
+        reports.confirm(cancelled, user=SAM, typed=request.confirmation_phrase)
+    assert len(repo.list_for_owner(SAM.id)) == 4

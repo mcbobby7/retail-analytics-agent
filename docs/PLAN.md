@@ -173,7 +173,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(persistence): add SQLite report repository`
 - [x] `feat(reports): add save report use case with insights and action items`
 - [x] `feat(reports): resolve deletion targets (entity named in report, this conversation)`
-- [ ] `feat(reports): hard-delete confirmed reports with ownership enforcement`
+- [x] `feat(reports): hard-delete confirmed reports with ownership enforcement`
 - [ ] `feat(cli): add strict deletion confirmation (exact report list, typed confirm, expiry)`
 
 ### M7: Observability

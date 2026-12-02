@@ -10,6 +10,7 @@ and only the ones that were on the list you saw.
 """
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from retail_agent.application.ports import ReportRepository
@@ -88,4 +89,38 @@ class DeleteReports:
             )
         return DeletionRequest.preview(
             user=user, criteria=criteria, matches=matches, now=self._now(), ttl=self._ttl
+        )
+
+    # --- Step two ---
+
+    def confirm(self, request: DeletionRequest, *, user: User, typed: str) -> "DeletionResult":
+        """Hard-delete the listed reports, if ``typed`` is exactly the confirmation phrase.
+
+        Raises (and deletes nothing) if the phrase doesn't match, the request has
+        expired or was already used, or ``user`` isn't who asked for it.
+        """
+        now = self._now()
+        confirmed = request.confirm(user=user, typed=typed, now=now)
+        deleted = self._repository.delete_confirmed(confirmed, at=now)
+        return DeletionResult(confirmed, deleted)
+
+    def cancel(self, request: DeletionRequest, *, user: User) -> DeletionRequest:
+        return request.cancel(user=user, now=self._now())
+
+
+@dataclass(frozen=True, slots=True)
+class DeletionResult:
+    request: DeletionRequest
+    deleted: int
+
+    @property
+    def message(self) -> str:
+        expected = self.request.count
+        noun = "report" if self.deleted == 1 else "reports"
+        if self.deleted == expected:
+            return f"Deleted {self.deleted} {noun}. This can't be undone."
+        gone = expected - self.deleted
+        return (
+            f"Deleted {self.deleted} {noun}. {gone} of the ones listed had already been "
+            "deleted. This can't be undone."
         )
