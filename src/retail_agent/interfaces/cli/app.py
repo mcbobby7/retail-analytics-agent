@@ -7,8 +7,11 @@ from collections.abc import Sequence
 from rich.console import Console
 
 from retail_agent import __version__
+from retail_agent.application.agent.graph import AgentSession
+from retail_agent.bootstrap import build_app
 from retail_agent.infrastructure.access.directory_loader import load_user_directory
-from retail_agent.interfaces.cli.login import USER_ENV, choose_user, describe_access, users_table
+from retail_agent.interfaces.cli.chat import ChatLoop
+from retail_agent.interfaces.cli.login import USER_ENV, choose_user, users_table
 from retail_agent.shared.settings import Settings, get_settings
 
 ACCESS_FILE = "access.yaml"
@@ -43,9 +46,9 @@ def main(
         return 0
 
     user = choose_user(directory, console, requested=args.user)
-    console.print(
-        f"Signed in as [bold]{user.display_name}[/] ({user.role.value}, {describe_access(user)})."
-    )
+    with console.status("Starting up...", spinner="dots"):
+        app = build_app(settings)
+    ChatLoop(app.agent, AgentSession(user), console).run()
     return 0
 
 
