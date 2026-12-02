@@ -127,7 +127,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(analytics): add Metric, Dimension and Join domain entities`
 - [x] `feat(analytics): add QuerySpec value object with validation rules`
 - [x] `feat(privacy): add PrivacyPolicy (PII denylist, aggregate-only dimensions, minimum group size)`
-- [ ] `feat(reports): add Report aggregate with ownership and mentioned entities`
+- [x] `feat(reports): add Report aggregate with ownership and mentioned entities`
 - [ ] `feat(reports): add DeletionRequest state machine (pending → confirmed / cancelled / expired)`
 - [ ] `feat(personalization): add UserPreferences and Persona`
 - [ ] `feat(knowledge): add Trio entity`
