@@ -146,7 +146,7 @@ Checkboxes are ticked as work lands.
 - [x] `refactor(analytics): move compiled query types into the domain`
 - [x] `feat(bigquery): add SafeQueryRunner with dry run, byte cap, timeout and row cap`
 - [x] `feat(sql): add fallback SQL validator (select-only, table allowlist, PII, aggregate-only, scope injection)`
-- [ ] `feat(privacy): mask PII and pseudonymize user IDs in results before they reach the LLM`
+- [x] `feat(privacy): mask PII and pseudonymize user IDs in results before they reach the LLM`
 - [ ] `feat(privacy): suppress result groups below the minimum size`
 - [ ] `feat(bigquery): add cached schema introspection`
 - [ ] `test(integration): add BigQuery smoke tests skipped without credentials`

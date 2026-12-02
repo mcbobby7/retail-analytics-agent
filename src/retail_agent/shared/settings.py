@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     bq_timeout_seconds: float = Field(default=60.0, gt=0)
     bq_max_rows: int = Field(default=1000, gt=0)
 
+    # --- Privacy ---
+    # Key for turning customer ids into pseudonyms. Set it to keep pseudonyms the
+    # same between runs; leave it empty and a random one is used each run.
+    pseudonym_secret: SecretStr | None = None
+
     # --- Local storage and config ---
     database_path: Path = Path("data/agent.db")
     config_dir: Path = Path("config")
