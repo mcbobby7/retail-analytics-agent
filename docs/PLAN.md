@@ -120,7 +120,7 @@ Checkboxes are ticked as work lands.
 - [x] `ci: add GitHub Actions workflow for lint, type check and tests`
 - [x] `docs: add build plan and ADR-001 (DDD + hexagonal architecture)`
 - [x] `feat(shared): add settings loading with pydantic-settings and .env.example`
-- [ ] `feat(shared): add error hierarchy and Result type`
+- [x] `feat(shared): add error hierarchy and Result type`
 
 ### M1: Domain model
 - [ ] `feat(access): add User, Role and brand-based DataScope (CEO sees all brands)`
