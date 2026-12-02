@@ -123,7 +123,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(shared): add error hierarchy and Result type`
 
 ### M1: Domain model
-- [ ] `feat(access): add User, Role and brand-based DataScope (CEO sees all brands)`
+- [x] `feat(access): add User, Role and brand-based DataScope (CEO sees all brands)`
 - [ ] `feat(analytics): add Metric, Dimension and Join domain entities`
 - [ ] `feat(analytics): add QuerySpec value object with validation rules`
 - [ ] `feat(privacy): add PrivacyPolicy (PII denylist, aggregate-only dimensions, minimum group size)`
