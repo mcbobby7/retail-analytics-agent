@@ -8,7 +8,10 @@ version = "0.1.0"
 description = "Data analysis chat agent for retail executives, built on BigQuery and Gemini."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+]
 
 [project.optional-dependencies]
 dev = [
@@ -41,6 +44,7 @@ select = [
 python_version = "3.11"
 strict = true
 files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

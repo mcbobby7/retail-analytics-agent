@@ -1,0 +1,62 @@
+"""Runtime settings, read from environment variables or a local .env file.
+
+Credentials always come from the environment of whoever runs the agent, so the
+same code works with any GCP project and Gemini key. Nothing here is tied to a
+specific account.
+"""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+
+ONE_GIB = 1024**3
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        frozen=True,
+    )
+
+    # --- Gemini ---
+    # The google-genai SDK accepts either name, so we do too.
+    gemini_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    )
+    gemini_model: str = "gemini-3.8-flash"
+    # Used when the main model is rate limited or down. Flash-Lite has higher free-tier limits.
+    gemini_fallback_model: str = "gemini-3.5-flash-lite"
+    # The client asked for roughly 2-5 LLM calls per question.
+    llm_max_calls_per_question: int = Field(default=5, ge=1, le=10)
+
+    # --- BigQuery ---
+    # None means "use the project from Application Default Credentials".
+    google_cloud_project: str | None = None
+    bq_dataset: str = "bigquery-public-data.thelook_ecommerce"
+    bq_max_bytes_billed: int = Field(default=ONE_GIB, gt=0)
+    bq_timeout_seconds: float = Field(default=60.0, gt=0)
+    bq_max_rows: int = Field(default=1000, gt=0)
+
+    # --- Local storage and config ---
+    database_path: Path = Path("data/agent.db")
+    config_dir: Path = Path("config")
+    log_level: LogLevel = "INFO"
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _uppercase_log_level(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Load settings once and reuse them for the rest of the process."""
+    return Settings()
