@@ -189,7 +189,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(agent): inject top-k similar trios into planning`
 - [x] `feat(personalization): persist preferences and learn them from feedback`
 - [x] `feat(knowledge): save answers marked good as draft trios for review`
-- [ ] `feat(personalization): hot-reload persona.yaml without restart`
+- [x] `feat(personalization): hot-reload persona.yaml without restart`
 
 ### M9: Quality
 - [ ] `test(evals): add evaluation question set including adversarial cases`

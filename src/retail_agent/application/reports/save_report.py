@@ -21,10 +21,11 @@ from datetime import UTC, datetime
 from pydantic import BaseModel, Field
 
 from retail_agent.application.agent.graph import AgentReply, ReplyStatus
+from retail_agent.application.agent.prompts import persona_section
 from retail_agent.application.agent.scrubber import OutputScrubber
 from retail_agent.application.budget import BudgetedLLM
 from retail_agent.application.llm import LLMRequest
-from retail_agent.application.ports import ReportRepository
+from retail_agent.application.ports import PersonaSource, ReportRepository
 from retail_agent.domain.access import User
 from retail_agent.domain.reports import ConversationId, Report
 from retail_agent.domain.reports.report import MAX_TITLE_LENGTH
@@ -90,8 +91,10 @@ class SaveReport:
         repository: ReportRepository,
         scrubber: OutputScrubber | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        persona: PersonaSource | None = None,
     ) -> None:
         self._llm = llm
+        self._persona = persona
         self._repository = repository
         self._scrubber = scrubber or OutputScrubber()
         self._now = now
@@ -135,7 +138,11 @@ class SaveReport:
         try:
             response = self._llm.generate(
                 LLMRequest.ask(
-                    REPORT_PROMPT, message, response_schema=ReportDraft, purpose="report"
+                    REPORT_PROMPT
+                    + persona_section(self._persona.current() if self._persona else None),
+                    message,
+                    response_schema=ReportDraft,
+                    purpose="report",
                 )
             )
             return response.parse(ReportDraft)

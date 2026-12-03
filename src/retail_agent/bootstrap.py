@@ -27,6 +27,7 @@ from retail_agent.infrastructure.persistence.preference_store import SqlitePrefe
 from retail_agent.infrastructure.persistence.report_repository import SqliteReportRepository
 from retail_agent.infrastructure.persistence.sqlite import open_database
 from retail_agent.infrastructure.persistence.trace_store import SqliteTraceStore
+from retail_agent.infrastructure.personalization.persona_file import PersonaFile
 from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
 from retail_agent.infrastructure.retrieval.embeddings import (
     EmbeddingRetriever,
@@ -41,6 +42,7 @@ from retail_agent.shared.settings import Settings
 
 SEMANTIC_FILE = Path("semantic") / "thelook.yaml"
 PRIVACY_FILE = Path("privacy.yaml")
+PERSONA_FILE = Path("persona.yaml")
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +63,7 @@ class App:
     traces: SqliteTraceStore
     preferences: Preferences
     drafts: DraftTrios
+    persona: PersonaFile
     save_report: SaveReport
     delete_reports: DeleteReports
 
@@ -120,6 +123,7 @@ def build_app(settings: Settings) -> App:
     reports = SqliteReportRepository(database)
     traces = SqliteTraceStore(database)
     preferences = Preferences(SqlitePreferenceStore(database))
+    persona = PersonaFile(settings.config_dir / PERSONA_FILE)
     return App(
         settings=settings,
         config=config,
@@ -130,12 +134,14 @@ def build_app(settings: Settings) -> App:
             retriever=build_retriever(settings),
             examples_k=settings.trio_top_k,
             preferences=preferences,
+            persona=persona,
         ),
         llm=llm,
         reports=reports,
         traces=traces,
         preferences=preferences,
         drafts=DraftTrios(FolderDraftStore(settings.golden_dir / "drafts")),
-        save_report=SaveReport(llm=llm, repository=reports),
+        persona=persona,
+        save_report=SaveReport(llm=llm, repository=reports, persona=persona),
         delete_reports=DeleteReports(reports),
     )

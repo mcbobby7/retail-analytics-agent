@@ -13,6 +13,7 @@ from retail_agent.domain.access import User, UserId
 from retail_agent.domain.analytics import QuerySpec, SqlQuery
 from retail_agent.domain.analytics.sql import QueryResult
 from retail_agent.domain.knowledge import ScoredTrio
+from retail_agent.domain.personalization import Persona
 from retail_agent.domain.reports import DeletionRequest, Report, ReportId
 
 
@@ -52,3 +53,9 @@ class TrioRetriever(Protocol):
     """Finds the approved trios most like a question, best first."""
 
     def similar(self, question: str, k: int = 3) -> list[ScoredTrio]: ...
+
+
+class PersonaSource(Protocol):
+    """The persona in force right now. May change between calls without a restart."""
+
+    def current(self) -> Persona: ...

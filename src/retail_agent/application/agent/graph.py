@@ -49,7 +49,7 @@ from retail_agent.application.agent.tools import AnalyticsTools, ToolOutcome, To
 from retail_agent.application.budget import BudgetedLLM, QuestionUsage
 from retail_agent.application.llm import LLMMessage, LLMRequest
 from retail_agent.application.personalization.service import Preferences
-from retail_agent.application.ports import TrioRetriever
+from retail_agent.application.ports import PersonaSource, TrioRetriever
 from retail_agent.application.tracing import (
     SpanKind,
     Trace,
@@ -159,6 +159,7 @@ class AnalyticsAgent:
         retriever: TrioRetriever | None = None,
         examples_k: int = 3,
         preferences: Preferences | None = None,
+        persona: PersonaSource | None = None,
     ) -> None:
         self._llm = llm
         self._tools = tools
@@ -169,6 +170,7 @@ class AnalyticsAgent:
         self._retriever = retriever
         self._examples_k = examples_k
         self._preferences = preferences
+        self._persona = persona
         self._graph = self._build()
 
     # --- Wiring ---
@@ -416,6 +418,7 @@ class AnalyticsAgent:
                 today=self._today(),
                 examples=state.get("examples", []),
                 preferences=self._preferences_for(state["session"].user.id),
+                persona=self._persona.current() if self._persona else None,
             ),
             messages=(
                 # The last couple of turns, so a follow-up like "and by month?" reads naturally.

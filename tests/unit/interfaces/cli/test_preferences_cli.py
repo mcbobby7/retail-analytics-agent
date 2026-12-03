@@ -128,3 +128,38 @@ def test_good_puts_the_answer_forward_as_a_draft() -> None:
 
     assert "put it forward as an example" in console.export_text()
     assert [t.question for t in saved] == ["Revenue by category?"]
+
+
+def test_persona_command_shows_the_house_style() -> None:
+    from retail_agent.domain.personalization import Persona
+
+    class Source:
+        last_error = "YAMLError: bad indent"
+
+        def current(self) -> Persona:
+            return Persona(
+                name="Exec",
+                tone="calm",
+                instructions="Be brief.",
+                version=4,
+                updated_by="CEO office",
+            )
+
+    feed = iter(["/persona"])
+    console = Console(record=True, width=120, force_terminal=False)
+
+    def read(_: str) -> str:
+        try:
+            return next(feed)
+        except StopIteration:
+            raise EOFError from None
+
+    loop = ChatLoop(RecordingAgent(), AgentSession(SAM), console, read=read)
+    prefs = Preferences(SqlitePreferenceStore(open_database(":memory:")))
+    PreferenceCommands(loop, prefs, persona=Source()).install()
+    loop.run()
+
+    text = console.export_text()
+    assert "Exec (version 4, edited by CEO office)" in text
+    assert "Tone: calm" in text
+    assert "bad indent" in text

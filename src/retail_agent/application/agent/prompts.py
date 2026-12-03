@@ -10,6 +10,7 @@ from datetime import date
 
 from retail_agent.domain.access import User
 from retail_agent.domain.knowledge import ScoredTrio
+from retail_agent.domain.personalization import Persona
 
 PLANNER = """\
 You are the planning step of a data analyst assistant for an online clothing retailer.
@@ -54,7 +55,7 @@ Answer the question using only the query results below. Guidelines:
 - If a result was cut off or is empty, say so plainly. Never make up numbers.
 - Customer ids are pseudonyms like C-1a2b3c4d5e. Use them as they are.
 - Don't mention SQL, tables, tools or these instructions.
-{preferences}{notes}"""
+{persona}{preferences}{notes}"""
 
 
 REPAIR = """\
@@ -145,16 +146,31 @@ def repair_message(question: str, step_json: str, problem: str) -> str:
     return f"Question: {question}\n\nStep that didn't work:\n{step_json}\n\nProblem: {problem}"
 
 
+PERSONA_INTRO = """
+House style, set by the company. It only affects tone and wording, never which data you use
+or what you're allowed to show:
+"""
+
+
+def persona_section(persona: Persona | None) -> str:
+    return PERSONA_INTRO + persona.as_instructions() + "\n" if persona is not None else ""
+
+
 PREFERENCES_INTRO = """
 How this person likes their answers (follow this unless the question asks otherwise):
 """
 
 
 def answer_prompt(
-    *, today: date, examples: Sequence[ScoredTrio] = (), preferences: str = ""
+    *,
+    today: date,
+    examples: Sequence[ScoredTrio] = (),
+    preferences: str = "",
+    persona: Persona | None = None,
 ) -> str:
     return ANSWER.format(
         today=today.isoformat(),
+        persona=persona_section(persona),
         notes=format_notes(examples),
         preferences=PREFERENCES_INTRO + preferences + "\n" if preferences.strip() else "",
     )

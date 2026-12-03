@@ -442,3 +442,23 @@ def test_the_answer_follows_the_persons_preferences_and_habits_are_learned() -> 
     assert learned[-1] == ("bullets format",)
     assert "bullet points" not in llm.requests[1].system  # not learned yet
     assert "short bullet points" in llm.requests[-1].system
+
+
+def test_the_persona_shapes_the_answer_not_the_plan() -> None:
+    from retail_agent.domain.personalization import Persona
+
+    class Source:
+        def current(self) -> Persona:
+            return Persona(name="Exec", tone="upbeat and punchy", instructions="End with a joke.")
+
+    llm = ScriptedLLM([REVENUE_BY_CATEGORY, "ok"])
+    tools, _ = make_tools()
+    a = AnalyticsAgent(
+        llm=BudgetedLLM(llm, max_calls=5), tools=tools, today=lambda: TODAY, persona=Source()
+    )
+
+    a.ask("Revenue by category?", AgentSession(CEO))
+
+    assert "upbeat and punchy" in llm.requests[1].system
+    assert "never which data" in llm.requests[1].system
+    assert "upbeat and punchy" not in llm.requests[0].system

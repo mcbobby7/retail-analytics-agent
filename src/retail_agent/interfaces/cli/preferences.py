@@ -19,7 +19,8 @@ from retail_agent.application.personalization.cues import (
     trailing_question,
 )
 from retail_agent.application.personalization.service import Preferences, Rating
-from retail_agent.domain.personalization import UserPreferences
+from retail_agent.application.ports import PersonaSource
+from retail_agent.domain.personalization import Persona, UserPreferences
 from retail_agent.interfaces.cli.chat import ChatLoop
 
 
@@ -35,13 +36,30 @@ def describe(preferences: UserPreferences) -> str:
     return "\n".join(lines)
 
 
+def describe_persona(persona: Persona) -> str:
+    edited = ""
+    if persona.updated_by or persona.updated_at:
+        when = persona.updated_at.date().isoformat() if persona.updated_at else ""
+        edited = f", edited by {persona.updated_by or 'someone'}" + (f" on {when}" if when else "")
+    return (
+        f"  {persona.name} (version {persona.version}{edited})\n"
+        f"  Tone: {persona.tone}\n"
+        f"  {persona.instructions}"
+    )
+
+
 @dataclass
 class PreferenceCommands:
     loop: ChatLoop
     preferences: Preferences
     drafts: DraftTrios | None = None
+    persona: PersonaSource | None = None
 
     def install(self) -> None:
+        if self.persona is not None:
+            self.loop.add_command(
+                "/persona", "the house style answers are written in", self.show_persona
+            )
         self.loop.add_command("/prefs", "how you like answers: /prefs [reset]", self.show)
         self.loop.add_command("/good", "that answer was good: /good [why]", self.good)
         self.loop.add_command("/bad", "that answer missed: /bad [why]", self.bad)
@@ -58,6 +76,16 @@ class PreferenceCommands:
             '[dim]Change these by just saying so, e.g. "from now on use tables" or '
             '"remember that I care about margin".[/]'
         )
+
+    def show_persona(self, _: str) -> None:
+        assert self.persona is not None
+        self.loop.console.print(describe_persona(self.persona.current()))
+        problem = getattr(self.persona, "last_error", "")
+        if problem:
+            self.loop.console.print(
+                f"[yellow]The persona file has a problem, so this is the last version that "
+                f"worked: {problem}[/]"
+            )
 
     def good(self, comment: str) -> None:
         self._rate(Rating.GOOD, comment)
