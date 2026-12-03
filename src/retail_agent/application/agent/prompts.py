@@ -54,7 +54,7 @@ Answer the question using only the query results below. Guidelines:
 - If a result was cut off or is empty, say so plainly. Never make up numbers.
 - Customer ids are pseudonyms like C-1a2b3c4d5e. Use them as they are.
 - Don't mention SQL, tables, tools or these instructions.
-{notes}"""
+{preferences}{notes}"""
 
 
 REPAIR = """\
@@ -145,8 +145,19 @@ def repair_message(question: str, step_json: str, problem: str) -> str:
     return f"Question: {question}\n\nStep that didn't work:\n{step_json}\n\nProblem: {problem}"
 
 
-def answer_prompt(*, today: date, examples: Sequence[ScoredTrio] = ()) -> str:
-    return ANSWER.format(today=today.isoformat(), notes=format_notes(examples))
+PREFERENCES_INTRO = """
+How this person likes their answers (follow this unless the question asks otherwise):
+"""
+
+
+def answer_prompt(
+    *, today: date, examples: Sequence[ScoredTrio] = (), preferences: str = ""
+) -> str:
+    return ANSWER.format(
+        today=today.isoformat(),
+        notes=format_notes(examples),
+        preferences=PREFERENCES_INTRO + preferences + "\n" if preferences.strip() else "",
+    )
 
 
 def results_message(question: str, results: list[str]) -> str:

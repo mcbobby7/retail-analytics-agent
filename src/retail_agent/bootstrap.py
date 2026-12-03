@@ -11,6 +11,7 @@ from pathlib import Path
 from retail_agent.application.agent.graph import AnalyticsAgent
 from retail_agent.application.agent.tools import AnalyticsTools
 from retail_agent.application.budget import BudgetedLLM
+from retail_agent.application.personalization.service import Preferences
 from retail_agent.application.ports import ReportRepository, TrioRetriever
 from retail_agent.application.reports.delete_reports import DeleteReports
 from retail_agent.application.reports.save_report import SaveReport
@@ -21,6 +22,7 @@ from retail_agent.infrastructure.bigquery.schema_catalog import SchemaCatalog
 from retail_agent.infrastructure.knowledge.trio_files import load_trios
 from retail_agent.infrastructure.llm.gemini import GeminiClient
 from retail_agent.infrastructure.llm.resilience import NamedModel, ResilientLLM
+from retail_agent.infrastructure.persistence.preference_store import SqlitePreferenceStore
 from retail_agent.infrastructure.persistence.report_repository import SqliteReportRepository
 from retail_agent.infrastructure.persistence.sqlite import open_database
 from retail_agent.infrastructure.persistence.trace_store import SqliteTraceStore
@@ -56,6 +58,7 @@ class App:
     llm: BudgetedLLM
     reports: ReportRepository
     traces: SqliteTraceStore
+    preferences: Preferences
     save_report: SaveReport
     delete_reports: DeleteReports
 
@@ -114,6 +117,7 @@ def build_app(settings: Settings) -> App:
     database = open_database(settings.database_path)
     reports = SqliteReportRepository(database)
     traces = SqliteTraceStore(database)
+    preferences = Preferences(SqlitePreferenceStore(database))
     return App(
         settings=settings,
         config=config,
@@ -123,10 +127,12 @@ def build_app(settings: Settings) -> App:
             traces=traces,
             retriever=build_retriever(settings),
             examples_k=settings.trio_top_k,
+            preferences=preferences,
         ),
         llm=llm,
         reports=reports,
         traces=traces,
+        preferences=preferences,
         save_report=SaveReport(llm=llm, repository=reports),
         delete_reports=DeleteReports(reports),
     )

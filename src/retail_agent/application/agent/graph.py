@@ -48,6 +48,7 @@ from retail_agent.application.agent.scrubber import OutputScrubber
 from retail_agent.application.agent.tools import AnalyticsTools, ToolOutcome, ToolStatus
 from retail_agent.application.budget import BudgetedLLM, QuestionUsage
 from retail_agent.application.llm import LLMMessage, LLMRequest
+from retail_agent.application.personalization.service import Preferences
 from retail_agent.application.ports import TrioRetriever
 from retail_agent.application.tracing import (
     SpanKind,
@@ -57,7 +58,7 @@ from retail_agent.application.tracing import (
     span,
 )
 from retail_agent.application.tracing import active as _active_trace
-from retail_agent.domain.access import User
+from retail_agent.domain.access import User, UserId
 from retail_agent.domain.knowledge import ScoredTrio
 from retail_agent.domain.privacy import PseudonymVault
 from retail_agent.domain.reports import ConversationId
@@ -90,6 +91,8 @@ class AgentReply:
     # Ties this reply to its log lines and trace.
     trace_id: str | None = None
     trace: Trace | None = None
+    # Preferences picked up from habits while answering, e.g. ("table format",).
+    learned: tuple[str, ...] = ()
 
     @property
     def sql(self) -> list[str]:
@@ -155,6 +158,7 @@ class AnalyticsAgent:
         traces: TraceStore | None = None,
         retriever: TrioRetriever | None = None,
         examples_k: int = 3,
+        preferences: Preferences | None = None,
     ) -> None:
         self._llm = llm
         self._tools = tools
@@ -164,6 +168,7 @@ class AnalyticsAgent:
         self._traces = traces
         self._retriever = retriever
         self._examples_k = examples_k
+        self._preferences = preferences
         self._graph = self._build()
 
     # --- Wiring ---
@@ -240,6 +245,7 @@ class AnalyticsAgent:
             trace.status = reply.status.value
             trace.answer = reply.text
             self._save(trace)
+            reply = replace(reply, trace=trace, learned=self._learn(question, session, reply))
             logger.info(
                 "question finished",
                 extra={
@@ -248,7 +254,17 @@ class AnalyticsAgent:
                     "duration_ms": trace.duration_ms,
                 },
             )
-            return replace(reply, trace=trace)
+            return reply
+
+    def _learn(self, question: str, session: AgentSession, reply: AgentReply) -> tuple[str, ...]:
+        """Count hints like "as a table" in real questions. Never fails the answer."""
+        if self._preferences is None or reply.status is not ReplyStatus.ANSWERED:
+            return ()
+        try:
+            return tuple(self._preferences.observe(session.user.id, question))
+        except Exception:
+            logger.exception("couldn't update preferences")
+            return ()
 
     def _save(self, trace: Trace) -> None:
         if self._traces is None:
@@ -396,7 +412,11 @@ class AnalyticsAgent:
     def answer_node(self, state: AgentState) -> AgentState:
         results = [o.for_model() for o in state["outcomes"]]
         request = LLMRequest(
-            system=prompts.answer_prompt(today=self._today(), examples=state.get("examples", [])),
+            system=prompts.answer_prompt(
+                today=self._today(),
+                examples=state.get("examples", []),
+                preferences=self._preferences_for(state["session"].user.id),
+            ),
             messages=(
                 # The last couple of turns, so a follow-up like "and by month?" reads naturally.
                 *state["session"].memory.as_messages(ANSWER_CONTEXT_TURNS),
@@ -409,6 +429,15 @@ class AnalyticsAgent:
         return {"answer": text, "status": ReplyStatus.ANSWERED}
 
     # --- Helpers ---
+
+    def _preferences_for(self, user_id: UserId) -> str:
+        if self._preferences is None:
+            return ""
+        try:
+            return self._preferences.for_user(user_id).as_instructions()
+        except Exception:
+            logger.exception("couldn't load preferences, answering with defaults")
+            return ""
 
     def _recall(self, question: str) -> list[ScoredTrio]:
         """The closest Golden Bucket trios. Never fails the question: no examples is fine."""

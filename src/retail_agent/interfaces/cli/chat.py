@@ -168,6 +168,11 @@ class ChatLoop:
         line = footer(reply)
         if line:
             self.console.print(f"[dim]{line}[/]")
+        if reply.learned:
+            self.console.print(
+                f"[dim]You've asked for {' and '.join(reply.learned)} a few times now, so "
+                "I'll do that by default. (/prefs to change it)[/]"
+            )
 
     # --- Commands ---
 

@@ -187,7 +187,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(knowledge): add seed golden trios`
 - [x] `feat(retrieval): add trio retriever (TF-IDF, optional embeddings)`
 - [x] `feat(agent): inject top-k similar trios into planning`
-- [ ] `feat(personalization): persist preferences and learn them from feedback`
+- [x] `feat(personalization): persist preferences and learn them from feedback`
 - [ ] `feat(knowledge): save answers marked good as draft trios for review`
 - [ ] `feat(personalization): hot-reload persona.yaml without restart`
 

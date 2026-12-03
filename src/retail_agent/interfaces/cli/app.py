@@ -14,6 +14,7 @@ from retail_agent.interfaces.cli.chat import ChatLoop
 from retail_agent.interfaces.cli.errors import setup_logging, show_startup_error
 from retail_agent.interfaces.cli.login import USER_ENV, choose_user, users_table
 from retail_agent.interfaces.cli.observability import ObservabilityCommands
+from retail_agent.interfaces.cli.preferences import PreferenceCommands
 from retail_agent.interfaces.cli.reports import ReportCommands
 from retail_agent.shared.settings import Settings, get_settings
 
@@ -65,6 +66,7 @@ def main(
     loop = ChatLoop(app.agent, AgentSession(user), console, debug=args.debug)
     ReportCommands(loop, app.save_report, app.reports, app.delete_reports).install()
     ObservabilityCommands(loop, app.traces).install()
+    PreferenceCommands(loop, app.preferences).install()
     loop.run()
     return 0
 

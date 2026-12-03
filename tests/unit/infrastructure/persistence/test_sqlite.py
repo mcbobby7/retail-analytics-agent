@@ -43,7 +43,7 @@ def test_migrations_only_run_once(tmp_path: Path) -> None:
 
     second = migrate(connect(path))
 
-    assert first == [1, 2, 3]
+    assert first == [m.version for m in MIGRATIONS]
     assert second == []
 
 

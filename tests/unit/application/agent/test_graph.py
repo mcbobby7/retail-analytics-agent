@@ -412,3 +412,33 @@ def test_a_broken_retriever_doesnt_stop_the_question() -> None:
     )
 
     assert a.ask("Revenue by category?", AgentSession(CEO)).status is ReplyStatus.ANSWERED
+
+
+# --- Preferences ---
+
+
+def test_the_answer_follows_the_persons_preferences_and_habits_are_learned() -> None:
+    from retail_agent.application.personalization.service import HABIT_THRESHOLD, Preferences
+    from retail_agent.infrastructure.persistence.preference_store import SqlitePreferenceStore
+    from retail_agent.infrastructure.persistence.sqlite import open_database
+
+    prefs = Preferences(SqlitePreferenceStore(open_database(":memory:")))
+    replies: list[Reply] = []
+    for _ in range(HABIT_THRESHOLD + 1):
+        replies += [REVENUE_BY_CATEGORY, "ok"]
+    llm = ScriptedLLM(replies)
+    tools, _ = make_tools()
+    a = AnalyticsAgent(
+        llm=BudgetedLLM(llm, max_calls=5), tools=tools, today=lambda: TODAY, preferences=prefs
+    )
+    session = AgentSession(SAM)
+
+    learned = [
+        a.ask("revenue by category as bullet points", session).learned
+        for _ in range(HABIT_THRESHOLD)
+    ]
+    a.ask("revenue by category", session)
+
+    assert learned[-1] == ("bullets format",)
+    assert "bullet points" not in llm.requests[1].system  # not learned yet
+    assert "short bullet points" in llm.requests[-1].system

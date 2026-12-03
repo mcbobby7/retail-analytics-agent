@@ -111,6 +111,34 @@ MIGRATIONS: tuple[Migration, ...] = (
         );
         """,
     ),
+    Migration(
+        4,
+        "create preferences and feedback",
+        """
+        CREATE TABLE preferences (
+            user_id       TEXT PRIMARY KEY,
+            answer_format TEXT NOT NULL,
+            depth         TEXT NOT NULL,
+            visuals       TEXT NOT NULL,
+            notes         TEXT NOT NULL,
+            -- Hints counted from ordinary questions, e.g. {"answer_format=table": 2}.
+            habits        TEXT NOT NULL DEFAULT '{}',
+            updated_at    TEXT NOT NULL
+        );
+
+        -- No foreign key to traces: feedback is worth keeping even after old
+        -- traces are cleaned up.
+        CREATE TABLE feedback (
+            id         TEXT PRIMARY KEY,
+            user_id    TEXT NOT NULL,
+            trace_id   TEXT,
+            rating     TEXT NOT NULL,
+            comment    TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX feedback_by_time ON feedback (created_at);
+        """,
+    ),
 )
 
 
