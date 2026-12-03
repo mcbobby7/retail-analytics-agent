@@ -26,7 +26,14 @@ def test_a_new_database_gets_every_migration(tmp_path: Path) -> None:
 
     open_database(path)
 
-    assert {"reports", "report_entities", "deletion_log", "schema_migrations"} <= tables(path)
+    assert {
+        "reports",
+        "report_entities",
+        "deletion_log",
+        "traces",
+        "spans",
+        "schema_migrations",
+    } <= tables(path)
     assert applied_versions(connect(path)) == [m.version for m in MIGRATIONS]
 
 
@@ -36,16 +43,17 @@ def test_migrations_only_run_once(tmp_path: Path) -> None:
 
     second = migrate(connect(path))
 
-    assert first == [1, 2]
+    assert first == [1, 2, 3]
     assert second == []
 
 
 def test_new_migrations_are_picked_up_later(tmp_path: Path) -> None:
     connection = connect(tmp_path / "agent.db")
     migrate(connection)
-    extra = (*MIGRATIONS, Migration(3, "add notes", "CREATE TABLE notes (id TEXT)"))
+    next_version = len(MIGRATIONS) + 1
+    extra = (*MIGRATIONS, Migration(next_version, "add notes", "CREATE TABLE notes (id TEXT)"))
 
-    assert migrate(connection, extra) == [3]
+    assert migrate(connection, extra) == [next_version]
 
 
 def test_a_failing_migration_leaves_nothing_behind(tmp_path: Path) -> None:

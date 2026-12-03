@@ -14,6 +14,8 @@ recovery, and this is what makes that true at the file level.
 """
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -67,6 +69,48 @@ MIGRATIONS: tuple[Migration, ...] = (
         );
         """,
     ),
+    Migration(
+        3,
+        "create traces",
+        """
+        -- One row per question. The totals are copied out of the spans so
+        -- metrics are a cheap query instead of a walk over every span.
+        CREATE TABLE traces (
+            id              TEXT PRIMARY KEY,
+            user_id         TEXT NOT NULL,
+            conversation_id TEXT NOT NULL,
+            question        TEXT NOT NULL,
+            answer          TEXT NOT NULL,
+            status          TEXT NOT NULL,
+            error           TEXT NOT NULL,
+            started_at      TEXT NOT NULL,
+            duration_ms     REAL NOT NULL,
+            llm_calls       INTEGER NOT NULL,
+            input_tokens    INTEGER NOT NULL,
+            output_tokens   INTEGER NOT NULL,
+            cost_usd        REAL NOT NULL,
+            queries         INTEGER NOT NULL,
+            bytes_processed INTEGER NOT NULL,
+            repairs         INTEGER NOT NULL,
+            fallback_used   INTEGER NOT NULL
+        );
+        CREATE INDEX traces_by_time ON traces (started_at);
+        CREATE INDEX traces_by_user ON traces (user_id, started_at);
+
+        CREATE TABLE spans (
+            trace_id    TEXT NOT NULL REFERENCES traces (id) ON DELETE CASCADE,
+            seq         INTEGER NOT NULL,
+            kind        TEXT NOT NULL,
+            name        TEXT NOT NULL,
+            started_at  TEXT NOT NULL,
+            duration_ms REAL NOT NULL,
+            ok          INTEGER NOT NULL,
+            error       TEXT NOT NULL,
+            attributes  TEXT NOT NULL,
+            PRIMARY KEY (trace_id, seq)
+        );
+        """,
+    ),
 )
 
 
@@ -79,6 +123,18 @@ def connect(path: Path | str) -> sqlite3.Connection:
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA secure_delete = ON")
     return connection
+
+
+@contextmanager
+def transaction(connection: sqlite3.Connection) -> Iterator[None]:
+    """BEGIN / COMMIT, or ROLLBACK if anything inside fails."""
+    connection.execute("BEGIN")
+    try:
+        yield
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+    connection.execute("COMMIT")
 
 
 def applied_versions(connection: sqlite3.Connection) -> list[int]:

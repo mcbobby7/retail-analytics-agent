@@ -253,3 +253,97 @@ def test_the_agent_joins_a_trace_the_caller_already_opened() -> None:
         reply = a.ask("Revenue by category?", AgentSession(CEO))
 
     assert reply.trace_id == "trc_fromthechat0"
+
+
+class MemoryTraces:
+    def __init__(self) -> None:
+        self.saved: list[object] = []
+
+    def save(self, trace: object) -> None:
+        self.saved.append(trace)
+
+    def get(self, trace_id: str) -> None:
+        return None
+
+    def recent(self, user_id: str, limit: int = 10) -> list[object]:
+        return []
+
+
+def traced_agent(
+    replies: list[Reply], runner: FakeRunner | None = None
+) -> tuple[AnalyticsAgent, MemoryTraces]:
+    traces = MemoryTraces()
+    tools, _ = make_tools(runner)
+    a = AnalyticsAgent(
+        llm=BudgetedLLM(ScriptedLLM(replies), max_calls=5),
+        tools=tools,
+        today=lambda: TODAY,
+        traces=traces,  # type: ignore[arg-type]
+    )
+    return a, traces
+
+
+def test_a_question_leaves_a_trace_of_steps_calls_and_queries() -> None:
+    from retail_agent.application.tracing import SpanKind, Trace
+
+    a, traces = traced_agent([REVENUE_BY_CATEGORY, "Jeans made $10."])
+
+    reply = a.ask("Revenue by category?", AgentSession(CEO))
+
+    (trace,) = traces.saved
+    assert isinstance(trace, Trace)
+    assert trace.id == reply.trace_id
+    assert trace.status == "answered"
+    assert trace.answer == "Jeans made $10."
+    assert [s.name for s in trace.of_kind(SpanKind.STEP)] == [
+        "guard",
+        "plan",
+        "execute",
+        "review",
+        "answer",
+    ]
+    plan_call, answer_call = trace.of_kind(SpanKind.LLM)
+    assert (plan_call.name, answer_call.name) == ("plan", "answer")
+    assert plan_call.attributes["input_tokens"] == 10
+    assert "Revenue by category?" in plan_call.attributes["messages"]
+    (query,) = trace.of_kind(SpanKind.QUERY)
+    assert "SUM" in query.attributes["sql"]
+    assert query.attributes["rows"] >= 1
+
+
+def test_a_failed_question_records_why() -> None:
+    a, traces = traced_agent([ExternalServiceError("gemini", "503 from upstream")])
+
+    a.ask("Revenue?", AgentSession(CEO))
+
+    (trace,) = traces.saved
+    assert trace.status == "failed"  # type: ignore[attr-defined]
+    assert "503 from upstream" in trace.error  # type: ignore[attr-defined]
+    assert not trace.spans[-1].ok  # type: ignore[attr-defined]
+
+
+def test_personal_details_are_scrubbed_before_a_trace_is_stored() -> None:
+    a, traces = traced_agent([{"intent": "clarify", "reply": "Which period?"}])
+
+    a.ask("Orders for jane@example.com?", AgentSession(CEO))
+
+    (trace,) = traces.saved
+    assert "jane@example.com" not in trace.question  # type: ignore[attr-defined]
+    llm = trace.spans[1]  # type: ignore[attr-defined]
+    assert "jane@example.com" not in llm.attributes["messages"]
+
+
+def test_a_broken_trace_store_never_breaks_the_answer() -> None:
+    class Broken(MemoryTraces):
+        def save(self, trace: object) -> None:
+            raise OSError("disk full")
+
+    tools, _ = make_tools()
+    a = AnalyticsAgent(
+        llm=BudgetedLLM(ScriptedLLM([REVENUE_BY_CATEGORY, "ok"]), max_calls=5),
+        tools=tools,
+        today=lambda: TODAY,
+        traces=Broken(),  # type: ignore[arg-type]
+    )
+
+    assert a.ask("Revenue by category?", AgentSession(CEO)).status is ReplyStatus.ANSWERED

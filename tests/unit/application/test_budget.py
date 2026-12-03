@@ -81,3 +81,27 @@ def test_failed_calls_dont_use_up_the_budget() -> None:
 def test_a_budget_of_zero_makes_no_sense() -> None:
     with pytest.raises(ValueError):
         BudgetedLLM(EchoModel(), max_calls=0)
+
+
+def test_every_call_is_recorded_as_a_span_with_tokens_and_messages() -> None:
+    from datetime import datetime
+
+    from retail_agent.application.tracing import SpanKind, Trace, collecting
+
+    trace = Trace("trc_1", "ceo", "conv", "q", datetime.now().astimezone())
+    llm = BudgetedLLM(EchoModel(), max_calls=1)
+    llm.start_question()
+
+    with collecting(trace):
+        ask(llm, "plan")
+        with pytest.raises(LLMBudgetExceededError):
+            ask(llm, "answer")
+
+    ok, refused = trace.spans
+    assert ok.kind is SpanKind.LLM and ok.ok
+    assert ok.attributes["input_tokens"] == 100
+    assert ok.attributes["attempts"] == ["main", "lite"]
+    assert ok.attributes["response"] == "plan"
+    assert "[user] q" in ok.attributes["messages"]
+    assert not refused.ok
+    assert "LLMBudgetExceededError" in refused.error

@@ -30,11 +30,12 @@ changed, so the logic is easy to unit test and the graph only handles flow.
 """
 
 import logging
+import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
 from enum import StrEnum
-from typing import Literal, TypedDict, cast
+from typing import Literal, Protocol, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -47,6 +48,14 @@ from retail_agent.application.agent.scrubber import OutputScrubber
 from retail_agent.application.agent.tools import AnalyticsTools, ToolOutcome, ToolStatus
 from retail_agent.application.budget import BudgetedLLM, QuestionUsage
 from retail_agent.application.llm import LLMMessage, LLMRequest
+from retail_agent.application.tracing import (
+    SpanKind,
+    Trace,
+    TraceStore,
+    collecting,
+    span,
+)
+from retail_agent.application.tracing import active as _active_trace
 from retail_agent.domain.access import User
 from retail_agent.domain.privacy import PseudonymVault
 from retail_agent.domain.reports import ConversationId
@@ -78,6 +87,7 @@ class AgentReply:
     redactions: tuple[str, ...] = ()
     # Ties this reply to its log lines and trace.
     trace_id: str | None = None
+    trace: Trace | None = None
 
     @property
     def sql(self) -> list[str]:
@@ -114,6 +124,10 @@ class AgentState(TypedDict, total=False):
     status: ReplyStatus
 
 
+class Node(Protocol):
+    def __call__(self, state: AgentState) -> AgentState: ...
+
+
 Route = Literal["continue", "stop"]
 ReviewRoute = Literal["answer", "repair", "stop"]
 
@@ -134,24 +148,26 @@ class AnalyticsAgent:
         guard: InputGuard | None = None,
         scrubber: OutputScrubber | None = None,
         today: Callable[[], date] = date.today,
+        traces: TraceStore | None = None,
     ) -> None:
         self._llm = llm
         self._tools = tools
         self._guard = guard or InputGuard()
         self._scrubber = scrubber or OutputScrubber()
         self._today = today
+        self._traces = traces
         self._graph = self._build()
 
     # --- Wiring ---
 
     def _build(self) -> CompiledStateGraph[AgentState, None, AgentState, AgentState]:
         graph = StateGraph(AgentState)
-        graph.add_node("guard", self.guard_node)
-        graph.add_node("plan", self.plan_node)
-        graph.add_node("execute", self.execute_node)
-        graph.add_node("review", self.review_node)
-        graph.add_node("repair", self.repair_node)
-        graph.add_node("answer", self.answer_node)
+        graph.add_node("guard", self._timed("guard", self.guard_node))
+        graph.add_node("plan", self._timed("plan", self.plan_node))
+        graph.add_node("execute", self._timed("execute", self.execute_node))
+        graph.add_node("review", self._timed("review", self.review_node))
+        graph.add_node("repair", self._timed("repair", self.repair_node))
+        graph.add_node("answer", self._timed("answer", self.answer_node))
 
         graph.add_edge(START, "guard")
         graph.add_conditional_edges("guard", self._route, {"continue": "plan", "stop": END})
@@ -163,6 +179,16 @@ class AnalyticsAgent:
         graph.add_edge("repair", "review")
         graph.add_edge("answer", END)
         return graph.compile()
+
+    @staticmethod
+    def _timed(name: str, node: "Node") -> "Node":
+        """Wrap a node so each run of it shows up as a step in the trace."""
+
+        def run(state: AgentState) -> AgentState:
+            with span(SpanKind.STEP, name):
+                return node(state)
+
+        return run
 
     @staticmethod
     def _route(state: AgentState) -> Route:
@@ -191,16 +217,40 @@ class AnalyticsAgent:
 
     def ask(self, question: str, session: AgentSession) -> AgentReply:
         with trace_scope() as trace_id:
+            trace = Trace(
+                id=trace_id,
+                user_id=session.user.id,
+                conversation_id=session.conversation_id,
+                question=question,
+                started_at=datetime.now().astimezone(),
+            )
             logger.info("question received", extra={"user": session.user.id})
-            reply = self._ask(question, session, trace_id)
+            start = time.perf_counter()
+            with collecting(trace):
+                reply = self._ask(question, session, trace_id)
+            trace.duration_ms = round((time.perf_counter() - start) * 1000, 1)
+            trace.status = reply.status.value
+            trace.answer = reply.text
+            self._save(trace)
             logger.info(
                 "question finished",
                 extra={
                     "status": reply.status.value,
-                    "llm_calls": reply.usage.used if reply.usage else 0,
+                    "llm_calls": trace.llm_calls,
+                    "duration_ms": trace.duration_ms,
                 },
             )
-            return reply
+            return replace(reply, trace=trace)
+
+    def _save(self, trace: Trace) -> None:
+        if self._traces is None:
+            return
+        try:
+            # Scrubbed like the answers are, in case a question had an email or phone in it.
+            self._traces.save(trace.redacted(lambda text: self._scrubber.scrub(text).text))
+        except Exception:
+            # Losing a trace is bad, but not worth failing the person's question over.
+            logger.exception("couldn't save trace %s", trace.id)
 
     def _ask(self, question: str, session: AgentSession, trace_id: str) -> AgentReply:
         usage = self._llm.start_question()
@@ -209,6 +259,9 @@ class AnalyticsAgent:
             state = cast(AgentState, self._graph.invoke({"question": question, "session": session}))
         except AgentError as error:
             logger.warning("question failed: %s", error.detail or error)
+            trace = _active_trace()
+            if trace is not None:
+                trace.error = f"{type(error).__name__}: {error.detail or error}"
             return AgentReply(
                 error.user_message, ReplyStatus.FAILED, usage=usage, trace_id=trace_id
             )
@@ -348,6 +401,22 @@ class AnalyticsAgent:
     # --- Helpers ---
 
     def _run_step(self, step: QueryStep, session: AgentSession) -> ToolOutcome:
+        with span(SpanKind.QUERY, step.tool, purpose=step.purpose) as details:
+            outcome = self._call_tool(step, session)
+            details.update(status=outcome.status.value, sql=outcome.sql)
+            if outcome.result is not None:
+                details.update(
+                    rows=outcome.result.row_count,
+                    bytes=outcome.result.bytes_processed,
+                    truncated=outcome.result.truncated,
+                    job_id=outcome.result.job_id,
+                )
+            if not outcome.ok:
+                details["_failed"] = True
+                details["_error"] = outcome.error_for_model or outcome.user_message
+        return outcome
+
+    def _call_tool(self, step: QueryStep, session: AgentSession) -> ToolOutcome:
         if step.tool == "query_metrics":
             if step.metrics_query is None:
                 return ToolOutcome(

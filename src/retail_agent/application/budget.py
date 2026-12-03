@@ -8,11 +8,17 @@ the question stops with a clear message instead of looping.
 What counts is a call the agent asks for. Retries inside the resilience layer
 are part of that one call, since the agent didn't ask for them; they're
 recorded in ``attempts`` so they still show up in traces.
+
+Every call, including ones that fail or get refused by the budget, is
+recorded as an ``llm`` span on the active trace, with the messages sent and
+the reply, so a bad answer can be traced back to what the model actually saw.
 """
 
 from dataclasses import dataclass, field
 
 from retail_agent.application.llm import LLMClient, LLMRequest, LLMResponse
+from retail_agent.application.pricing import estimate_cost_usd
+from retail_agent.application.tracing import SpanKind, clip, span
 from retail_agent.shared.errors import LLMBudgetExceededError
 
 
@@ -67,11 +73,22 @@ class BudgetedLLM:
         return self._usage
 
     def generate(self, request: LLMRequest) -> LLMResponse:
-        if self._usage.remaining == 0:
-            raise LLMBudgetExceededError(
-                f"used all {self._max_calls} LLM calls; refused '{request.purpose}'"
+        with span(SpanKind.LLM, request.purpose, **_request_details(request)) as details:
+            if self._usage.remaining == 0:
+                raise LLMBudgetExceededError(
+                    f"used all {self._max_calls} LLM calls; refused '{request.purpose}'"
+                )
+            response = self._inner.generate(request)
+            details.update(
+                model=response.model,
+                attempts=list(response.attempts),
+                input_tokens=response.input_tokens,
+                output_tokens=response.output_tokens,
+                cost_usd=estimate_cost_usd(
+                    response.model, response.input_tokens, response.output_tokens
+                ),
+                response=clip(response.text),
             )
-        response = self._inner.generate(request)
         self._usage.calls.append(
             CallRecord(
                 purpose=request.purpose,
@@ -83,3 +100,11 @@ class BudgetedLLM:
             )
         )
         return response
+
+
+def _request_details(request: LLMRequest) -> dict[str, object]:
+    return {
+        "system": clip(request.system),
+        "messages": "\n\n".join(f"[{m.role}] {clip(m.text)}" for m in request.messages),
+        "schema": request.response_schema.__name__ if request.response_schema else None,
+    }

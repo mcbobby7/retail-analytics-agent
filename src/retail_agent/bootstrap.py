@@ -22,6 +22,7 @@ from retail_agent.infrastructure.llm.gemini import GeminiClient
 from retail_agent.infrastructure.llm.resilience import NamedModel, ResilientLLM
 from retail_agent.infrastructure.persistence.report_repository import SqliteReportRepository
 from retail_agent.infrastructure.persistence.sqlite import open_database
+from retail_agent.infrastructure.persistence.trace_store import SqliteTraceStore
 from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
 from retail_agent.infrastructure.semantic.compiler import SemanticCompiler
 from retail_agent.infrastructure.semantic.yaml_loader import load_semantic_model
@@ -47,6 +48,7 @@ class App:
     agent: AnalyticsAgent
     llm: BudgetedLLM
     reports: ReportRepository
+    traces: SqliteTraceStore
     save_report: SaveReport
     delete_reports: DeleteReports
 
@@ -93,13 +95,16 @@ def build_app(settings: Settings) -> App:
     config = load_config(settings)
     llm = build_llm(settings)
     tools = build_tools(settings, config)
-    reports = SqliteReportRepository(open_database(settings.database_path))
+    database = open_database(settings.database_path)
+    reports = SqliteReportRepository(database)
+    traces = SqliteTraceStore(database)
     return App(
         settings=settings,
         config=config,
-        agent=AnalyticsAgent(llm=llm, tools=tools),
+        agent=AnalyticsAgent(llm=llm, tools=tools, traces=traces),
         llm=llm,
         reports=reports,
+        traces=traces,
         save_report=SaveReport(llm=llm, repository=reports),
         delete_reports=DeleteReports(reports),
     )
