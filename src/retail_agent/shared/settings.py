@@ -50,6 +50,13 @@ class Settings(BaseSettings):
     # same between runs; leave it empty and a random one is used each run.
     pseudonym_secret: SecretStr | None = None
 
+    # --- Golden Bucket ---
+    golden_dir: Path = Path("golden")
+    # tfidf needs nothing extra. embeddings uses the Gemini embedding API, with
+    # TF-IDF as the fallback when it's unavailable.
+    trio_retrieval: Literal["tfidf", "embeddings"] = "tfidf"
+    trio_top_k: int = Field(default=3, ge=0, le=10)
+
     # --- Local storage and config ---
     database_path: Path = Path("data/agent.db")
     config_dir: Path = Path("config")

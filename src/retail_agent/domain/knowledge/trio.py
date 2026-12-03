@@ -151,3 +151,11 @@ class Trio:
 
 def _clean_tags(tags: Iterable[str]) -> frozenset[str]:
     return frozenset(t.strip().casefold() for t in tags if t.strip())
+
+
+@dataclass(frozen=True, slots=True)
+class ScoredTrio:
+    """A trio found for a question, with how similar it is (0 to 1)."""
+
+    trio: Trio
+    score: float
