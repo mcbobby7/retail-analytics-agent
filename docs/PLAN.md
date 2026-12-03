@@ -199,10 +199,11 @@ Checkboxes are ticked as work lands.
 
 ### M10: Documentation and release
 - [x] `docs: add high-level design with Mermaid architecture diagram`
+- [x] `fix(reports): recognise "delete all the reports we made in this conversation"` (the brief's own example didn't match; found while writing the docs)
 - [x] `docs: explain how each requirement is solved`
 - [x] `docs: add setup instructions with external credentials and example run`
 - [x] `docs: add ADR-004 (framework choice and experience level)`
-- [ ] `chore: release v0.1.0`
+- [x] `chore: release v0.1.0`
 
 **Total: ~58 commits.** The four requirements graded in code are covered by M3–M7, so those come before anything optional.
 
