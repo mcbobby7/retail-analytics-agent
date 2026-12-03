@@ -14,9 +14,9 @@ freedom here, so the checks are stricter and all of them run in code:
 4. **No demographics.** Location, age, gender and traffic source go through the
    semantic layer, which hides small groups. Here they're simply refused.
 5. **Customer ids can be returned, but only as they are**, so the masker can
-   swap them for pseudonyms. Wrapping one in CAST, CONCAT, MIN and so on would
-   slip it past the masker, so the only things you can do with an id in the
-   output are return it or count it.
+   swap them for pseudonyms. There's a short list of safe uses (return it, count
+   it, group by it, match it to another customer id) and everything else is
+   refused, since there are endless ways to disguise a value in SQL.
 6. **No query parameters of its own.** ``@scope_brands`` belongs to us.
 7. **Brand scope.** For a manager, every table is swapped for a subquery that
    only holds rows for their brands, so however the SQL is written it can't
@@ -27,6 +27,7 @@ it's in, for example. A false refusal costs one rephrase, while a leak can't be
 undone.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import sqlglot
@@ -57,6 +58,18 @@ _WRITE_NODES: tuple[type[exp.Expr], ...] = (
 _READ_ROOTS: tuple[type[exp.Expr], ...] = (exp.Select, exp.SetOperation)
 # Aggregates that turn ids into a number. MIN, MAX, ANY_VALUE etc. return an id itself.
 _ID_SAFE_AGGREGATES: tuple[type[exp.Expr], ...] = (exp.Count, exp.ApproxDistinct)
+
+
+def _branches(query: exp.Expr) -> list[exp.Select]:
+    """The SELECTs whose rows make up a query: one normally, several for a UNION."""
+    query = query.unnest()
+    if isinstance(query, exp.SetOperation):
+        return [*_branches(query.left), *_branches(query.right)]
+    return [query] if isinstance(query, exp.Select) else []
+
+
+def _value(projection: exp.Expr) -> exp.Expr:
+    return projection.this if isinstance(projection, exp.Alias) else projection
 
 
 def _reject(detail: str, hint: str) -> QueryRejectedError:
@@ -91,9 +104,10 @@ class FallbackSqlValidator:
         tree = self._parse_single_select(sql)
         scope = self._check_tables(tree)
         self._check_no_parameters(tree)
+        self._check_names_are_unambiguous(tree, scope)
         self._check_columns(tree, scope)
         id_names = self._customer_id_names(tree, scope)
-        self._check_ids_only_returned_or_counted(tree, scope, id_names)
+        self._check_id_uses(tree, scope, id_names)
         columns = self._output_columns(tree, scope, id_names)
 
         parameters: tuple[QueryParameter, ...] = ()
@@ -147,6 +161,29 @@ class FallbackSqlValidator:
             return False
         return not table.db or table.db == self._dataset_name
 
+    def _check_names_are_unambiguous(self, tree: exp.Expr, scope: _Scope) -> None:
+        """The id checks go by name, so a name has to mean one thing in the whole query."""
+        if any(tree.find_all(exp.Pivot)):
+            raise _reject("PIVOT and UNPIVOT aren't allowed.", "Use CASE or IF instead.")
+        if any(tree.find_all(exp.Unnest, exp.Struct)):
+            raise _reject("UNNEST and STRUCT aren't allowed.", "None of the tables need them.")
+        if scope.cte_names & self._tables:
+            raise _reject("A CTE can't be called the same as a table.", "Give it a different name.")
+
+        sources: dict[str, set[str]] = {}
+        for table in tree.find_all(exp.Table):
+            sources.setdefault(table.alias_or_name.lower(), set()).add(table.name.lower())
+        for derived in tree.find_all(exp.CTE, exp.Subquery):
+            if derived.alias:
+                sources.setdefault(derived.alias.lower(), set()).add(f"({derived.alias.lower()})")
+            if derived.alias_column_names:
+                raise _reject("Column lists after a name aren't allowed.", "Use AS in the SELECT.")
+        for alias in scope.tables_by_alias:
+            if len(sources[alias]) > 1:
+                raise _reject(
+                    f"'{alias}' is used for more than one table.", "Give each its own alias."
+                )
+
     # --- 6. No parameters ---
 
     @staticmethod
@@ -156,7 +193,24 @@ class FallbackSqlValidator:
 
     # --- 3 and 4. PII, whole rows, demographics ---
 
+    @staticmethod
+    def _derived_row_names(tree: exp.Expr, scope: _Scope) -> set[str]:
+        """Names that stand for a whole row of a CTE or subquery.
+
+        BigQuery picks the row even when there's a column with the same name.
+        """
+        names = {q.alias.lower() for q in tree.find_all(exp.Subquery) if q.alias}
+        for table in tree.find_all(exp.Table):
+            if table.name.lower() in scope.cte_names and not table.db:
+                names.add(table.alias_or_name.lower())
+        return names
+
     def _check_columns(self, tree: exp.Expr, scope: _Scope) -> None:
+        derived_rows = self._derived_row_names(tree, scope)
+        for join in tree.find_all(exp.Join):
+            for shared in join.args.get("using") or []:
+                if shared.name.lower() in self._pii_names:
+                    raise PrivacyViolationError(f"fallback SQL joins on PII column {shared.name}")
         row_names = set(scope.tables_by_alias) | set(scope.tables_by_alias.values())
         for star in tree.find_all(exp.Star):
             if not isinstance(star.parent, exp.Count):
@@ -172,6 +226,11 @@ class FallbackSqlValidator:
             if not column.table and name in row_names:
                 raise PrivacyViolationError(
                     f"fallback SQL uses the whole row of {name} as a value",
+                )
+            if not column.table and name in derived_rows:
+                raise _reject(
+                    f"'{name}' is the name of a subquery, so it means the whole row.",
+                    "Put the subquery's name in front of the column, like name.column.",
                 )
             if name in self._demographic_names:
                 raise _reject(
@@ -195,76 +254,127 @@ class FallbackSqlValidator:
         tables = set(scope.tables_by_alias.values())
         return any((t, name) in self._customer_id_refs for t in tables)
 
+    def _id_positions(self, query: exp.Expr, scope: _Scope, id_names: set[str]) -> set[int]:
+        """Which output columns carry customer ids, in any branch of a UNION."""
+        return {
+            index
+            for select in _branches(query)
+            for index, projection in enumerate(select.expressions)
+            if isinstance(value := _value(projection), exp.Column)
+            and self._is_customer_id(value, scope, id_names)
+        }
+
     def _customer_id_names(self, tree: exp.Expr, scope: _Scope) -> set[str]:
         """Every output name that carries a customer id, following aliases through CTEs."""
         names = {CUSTOMER_ID}
-        changed = True
-        while changed:
-            changed = False
-            for select in tree.find_all(exp.Select):
-                for projection in select.expressions:
-                    inner = projection.this if isinstance(projection, exp.Alias) else projection
-                    alias = projection.alias_or_name.lower()
-                    is_id = isinstance(inner, exp.Column) and self._is_customer_id(
-                        inner, scope, names
-                    )
-                    if is_id and alias not in names:
-                        names.add(alias)
-                        changed = True
-        return names
+        while True:
+            found = set(names)
+            for query in tree.find_all(exp.Select, exp.SetOperation):
+                # A UNION takes its column names from the first branch.
+                first = _branches(query)[0].expressions
+                for index in self._id_positions(query, scope, names):
+                    if index < len(first):
+                        found.add(first[index].alias_or_name.lower())
+            if found == names:
+                return names
+            names = found
 
-    def _check_ids_only_returned_or_counted(
+    def _check_id_uses(self, tree: exp.Expr, scope: _Scope, id_names: set[str]) -> None:
+        self._check_id_columns_hold_only_ids(tree, scope, id_names)
+        for column in tree.find_all(exp.Column):
+            if self._is_customer_id(column, scope, id_names) and not self._id_use_is_safe(
+                column, scope, id_names
+            ):
+                raise _reject(
+                    "Customer ids can only be returned as they are or counted.",
+                    "You can also group by them or match them to another customer id column.",
+                )
+
+    def _check_id_columns_hold_only_ids(
         self, tree: exp.Expr, scope: _Scope, id_names: set[str]
     ) -> None:
-        for select in tree.find_all(exp.Select):
-            for projection in select.expressions:
-                inner = projection.this if isinstance(projection, exp.Alias) else projection
-                if isinstance(inner, exp.Column):
-                    continue
-                for column in inner.find_all(exp.Column):
-                    if self._is_customer_id(column, scope, id_names) and not self._id_use_is_safe(
-                        column, inner
-                    ):
+        """Stops a made-up "user_id" from being joined to real ones to find out what they are."""
+        for query in tree.find_all(exp.Select, exp.SetOperation):
+            id_positions = self._id_positions(query, scope, id_names)
+            for select in _branches(query):
+                own = self._id_positions(select, scope, id_names)
+                for index, projection in enumerate(select.expressions):
+                    named_as_id = projection.alias_or_name.lower() in id_names
+                    if index not in own and (index in id_positions or named_as_id):
                         raise _reject(
-                            "Customer ids can only be returned as they are or counted.",
-                            "Select the id column on its own, or use COUNT(DISTINCT ...).",
+                            f"'{projection.alias_or_name}' is a customer id in one place and "
+                            "something else in another.",
+                            "Use a different column name for each.",
                         )
 
+    def _id_use_is_safe(self, column: exp.Column, scope: _Scope, id_names: set[str]) -> bool:
+        """True only for the uses we know can't reveal the id. Anything new is refused."""
+
+        def is_id(node: exp.Expr | None) -> bool:
+            node = node.unnest() if node is not None else None
+            return isinstance(node, exp.Column) and self._is_customer_id(node, scope, id_names)
+
+        node: exp.Expr = column
+        while isinstance(node.parent, exp.Paren):
+            node = node.parent
+        parent = node.parent
+
+        if isinstance(parent, exp.Group | exp.Is):
+            return True
+        if isinstance(parent, exp.EQ | exp.NEQ):
+            return is_id(parent.left) and is_id(parent.right)
+        if isinstance(parent, exp.In):
+            query = parent.args.get("query")
+            return query is not None and 0 in self._id_positions(query, scope, id_names)
+        if isinstance(parent, exp.Window):
+            return node.arg_key == "partition_by"
+        if isinstance(parent, exp.Ordered):
+            # Sorting the rows is fine. Ranking by id isn't: the rank gives the id away.
+            order = parent.parent
+            return order is not None and isinstance(order.parent, exp.Query)
+
+        output = parent if isinstance(parent, exp.Alias) else node
+        if isinstance(output.parent, exp.Select) and output.arg_key == "expressions":
+            return self._returns_rows(output.parent, is_id)
+        return self._is_counted(node)
+
     @staticmethod
-    def _id_use_is_safe(column: exp.Column, root: exp.Expr) -> bool:
-        node: exp.Expr | None = column
-        while node is not None and node is not root.parent:
-            if isinstance(node, _ID_SAFE_AGGREGATES):
+    def _is_counted(node: exp.Expr) -> bool:
+        """COUNT(id), COUNT(DISTINCT id) or COUNT(DISTINCT IF(condition, id, NULL))."""
+        while (parent := node.parent) is not None:
+            if isinstance(parent, _ID_SAFE_AGGREGATES):
                 return True
-            parent = node.parent
-            # Partitioning or ordering a window by id doesn't output it.
-            if isinstance(parent, exp.Window) and node is not parent.this:
-                return True
-            if isinstance(parent, exp.WindowSpec) or isinstance(node, exp.Order):
-                return True
+            is_branch = isinstance(parent, exp.If | exp.Case) and node.arg_key != "this"
+            if not is_branch and not isinstance(parent, exp.Distinct | exp.Paren):
+                return False
             node = parent
         return False
+
+    @staticmethod
+    def _returns_rows(select: exp.Expr, is_id: Callable[[exp.Expr | None], bool]) -> bool:
+        """False for a subquery used as a value, like ``(SELECT user_id ...) AS x``."""
+        node = select
+        while isinstance(node.parent, exp.SetOperation | exp.Subquery):
+            node = node.parent
+        if isinstance(node.parent, exp.In):
+            return is_id(node.parent.this)  # only other ids can be looked up in a list of ids
+        return node.parent is None or isinstance(
+            node.parent, exp.CTE | exp.From | exp.Join | exp.Exists
+        )
 
     def _output_columns(
         self, tree: exp.Expr, scope: _Scope, id_names: set[str]
     ) -> tuple[OutputColumn, ...]:
-        select = tree
-        while isinstance(select, exp.SetOperation):
-            select = select.left
-        assert isinstance(select, exp.Select)
-        columns: list[OutputColumn] = []
-        for projection in select.expressions:
-            inner = projection.this if isinstance(projection, exp.Alias) else projection
-            is_id = isinstance(inner, exp.Column) and self._is_customer_id(inner, scope, id_names)
-            columns.append(
-                OutputColumn(
-                    name=projection.alias_or_name,
-                    source=inner.sql(dialect=DIALECT),
-                    kind="column",
-                    pseudonymize=is_id,
-                )
+        id_positions = self._id_positions(tree, scope, id_names)
+        return tuple(
+            OutputColumn(
+                name=projection.alias_or_name,
+                source=_value(projection).sql(dialect=DIALECT),
+                kind="column",
+                pseudonymize=index in id_positions,
             )
-        return tuple(columns)
+            for index, projection in enumerate(_branches(tree)[0].expressions)
+        )
 
     # --- 7. Brand scope ---
 

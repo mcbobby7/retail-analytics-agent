@@ -191,6 +191,93 @@ def test_counting_ids_and_using_them_in_windows_is_fine() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT s FROM order_items oi, UNNEST([oi.user_id]) AS s",
+        "SELECT s FROM order_items oi, UNNEST([CAST(oi.user_id AS STRING)]) AS s",
+        "SELECT TO_JSON_STRING(t) AS j FROM (SELECT user_id FROM orders) t",
+        "SELECT t FROM (SELECT user_id FROM orders) t",
+        "WITH b AS (SELECT user_id FROM orders) SELECT TO_JSON_STRING(b) AS j FROM b",
+        # BigQuery reads this as the whole row, even though there's a column called b.
+        "WITH b AS (SELECT user_id, 1 AS b FROM orders) SELECT TO_JSON_STRING(b) AS j FROM b",
+        "SELECT x.id AS a FROM users x WHERE EXISTS (SELECT x.id FROM products x)",
+        "SELECT x.brand AS a FROM (SELECT user_id AS brand FROM orders) x "
+        "WHERE EXISTS (SELECT x.id FROM products x)",
+        "SELECT val FROM orders UNPIVOT(val FOR col IN (user_id))",
+        "WITH t(a) AS (SELECT user_id FROM orders) SELECT a FROM t",
+        "SELECT (SELECT user_id FROM orders LIMIT 1) AS v FROM products",
+        "SELECT v FROM UNNEST(ARRAY(SELECT user_id FROM orders)) AS v",
+        # Working the id out without ever selecting it.
+        "SELECT n FROM orders o JOIN UNNEST(GENERATE_ARRAY(1, 99999)) AS n ON n = o.user_id",
+        "SELECT COUNT(*) AS n FROM orders WHERE user_id = 42",
+        "SELECT COUNT(*) AS n FROM orders WHERE user_id BETWEEN 1 AND 50",
+        "SELECT COUNTIF(user_id < 500) AS n FROM orders",
+        "SELECT id AS c, ROW_NUMBER() OVER (ORDER BY id) AS n FROM users",
+        "SELECT n FROM (SELECT ROW_NUMBER() OVER () AS n FROM orders) "
+        "WHERE n IN (SELECT user_id FROM orders)",
+        # A made-up user_id next to a readable copy, joined to the real ones.
+        "SELECT g.n FROM (SELECT ROW_NUMBER() OVER () AS user_id, ROW_NUMBER() OVER () AS n "
+        "FROM orders) g JOIN orders o ON o.user_id = g.user_id",
+        "SELECT g.n FROM (SELECT ROW_NUMBER() OVER () AS user_id, ROW_NUMBER() OVER () AS n "
+        "FROM orders) g JOIN orders o USING (user_id)",
+        "SELECT g.n FROM (SELECT user_id AS x, 1 AS n FROM orders UNION ALL "
+        "SELECT order_id, order_id FROM orders) g JOIN orders o ON o.user_id = g.x",
+        "SELECT g.n FROM UNNEST([STRUCT(1 AS user_id, 1 AS n)]) g JOIN orders o USING (user_id)",
+        # Hidden behind another column in a union.
+        "SELECT 0 AS x FROM orders UNION ALL SELECT user_id FROM orders",
+        "SELECT x FROM (SELECT 0 AS x UNION ALL SELECT user_id FROM orders)",
+        "SELECT 0 UNION ALL SELECT user_id FROM orders",
+    ],
+)
+@pytest.mark.parametrize("user", [CEO, SAM], ids=["ceo", "manager"])
+def test_raw_customer_ids_cannot_be_smuggled_out(sql: str, user: User) -> None:
+    rejected(sql, user)
+
+
+def test_ids_stay_flagged_through_a_union() -> None:
+    query = check("SELECT x FROM (SELECT user_id AS x FROM orders UNION ALL SELECT id FROM users)")
+
+    assert query.columns[0].pseudonymize
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Customers who came back, bought-together, cohorts: what this path is for.
+        "WITH firsts AS (SELECT user_id, MIN(created_at) AS first_at FROM orders GROUP BY user_id) "
+        "SELECT DATE_TRUNC(DATE(f.first_at), MONTH) AS cohort, COUNT(DISTINCT o.user_id) AS n "
+        "FROM firsts f JOIN orders o ON o.user_id = f.user_id GROUP BY 1",
+        "SELECT COUNT(DISTINCT user_id) AS n FROM orders WHERE user_id NOT IN "
+        "(SELECT user_id FROM orders WHERE status = 'Returned')",
+        "SELECT COUNT(DISTINCT IF(status = 'Complete', user_id, NULL)) AS n FROM orders",
+        "SELECT COUNT(DISTINCT CASE WHEN status = 'Complete' THEN user_id END) AS n FROM orders",
+        "SELECT COUNT(*) AS n FROM orders JOIN order_items USING (user_id)",
+        "SELECT user_id, COUNT(*) AS n FROM orders WHERE user_id IS NOT NULL "
+        "GROUP BY user_id ORDER BY n DESC, user_id LIMIT 5",
+        "WITH spend AS (SELECT user_id, SUM(sale_price) AS spend FROM order_items GROUP BY 1) "
+        "SELECT AVG(spend.spend) AS average FROM spend",
+        "SELECT COUNT(*) AS n FROM users u WHERE EXISTS "
+        "(SELECT 1 FROM orders o WHERE o.user_id = u.id)",
+    ],
+)
+@pytest.mark.parametrize("user", [CEO, SAM], ids=["ceo", "manager"])
+def test_ordinary_customer_analysis_still_works(sql: str, user: User) -> None:
+    check(sql, user)
+
+
+def test_joining_on_pii_with_using_is_refused() -> None:
+    with pytest.raises(PrivacyViolationError):
+        check("SELECT COUNT(*) AS n FROM users a JOIN users b USING (email)")
+
+
+def test_a_cte_cannot_take_the_name_of_a_real_table() -> None:
+    # It would skip the brand scope and then fail in BigQuery anyway.
+    sql = "WITH orders AS (SELECT order_id FROM orders) SELECT COUNT(*) AS n FROM orders"
+
+    assert "different name" in rejected(sql, SAM)
+
+
 # --- 6. Parameters ---
 
 
