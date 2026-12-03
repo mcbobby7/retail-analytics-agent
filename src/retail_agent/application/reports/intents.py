@@ -68,7 +68,8 @@ _DELETE_MENTIONING = re.compile(
     re.IGNORECASE,
 )
 _DELETE_CONVERSATION = re.compile(
-    rf"^{_DELETE_VERB}{_REPORTS}\s+(?:i\s+)?(?:saved\s+|made\s+|created\s+)?(?:from|in|during)\s+"
+    rf"^{_DELETE_VERB}{_REPORTS}\s+(?:that\s+|which\s+)?(?:(?:i|we|you)\s+)?(?:have\s+)?"
+    r"(?:saved\s+|made\s+|created\s+|wrote\s+|written\s+)?(?:from|in|during)\s+"
     rf"this\s+(?:conversation|chat|session){_END}",
     re.IGNORECASE,
 )

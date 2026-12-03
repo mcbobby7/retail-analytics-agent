@@ -64,6 +64,10 @@ def test_delete_by_entity(text: str, entity: str) -> None:
         "Delete the reports from this conversation",
         "delete all reports I saved in this chat",
         "remove reports created during this session",
+        # The example from the brief, word for word.
+        "Delete all the reports we made in this conversation",
+        "delete the reports that we have created in this chat",
+        "delete the reports you wrote in this conversation",
     ],
 )
 def test_delete_this_conversation(text: str) -> None:

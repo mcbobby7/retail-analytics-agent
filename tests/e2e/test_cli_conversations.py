@@ -155,3 +155,17 @@ def test_an_unknown_user_gets_a_clear_message(chat: Chat) -> None:
 
     assert session.exit_code == 2
     assert "There's no user called 'mallory'" in session.output
+
+
+def test_the_briefs_own_delete_example_works(chat: Chat) -> None:
+    session = chat(
+        [
+            "Revenue by category?",
+            "save that as a report",
+            "Delete all the reports we made in this conversation",
+            "delete 1 report",
+        ],
+        [REVENUE_PLAN, "Jeans brought in $10.", REPORT_DRAFT],
+    )
+
+    assert "Deleted 1 report" in session.output
