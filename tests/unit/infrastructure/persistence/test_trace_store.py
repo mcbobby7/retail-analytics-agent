@@ -85,3 +85,19 @@ def test_saving_again_replaces_rather_than_duplicates() -> None:
 
     loaded = traces.get("trc_1")
     assert loaded is not None and len(loaded.spans) == 3
+
+
+def test_summaries_since_a_time_optionally_for_one_user() -> None:
+    traces = store()
+    traces.save(trace("trc_old", minutes=-60))
+    traces.save(trace("trc_ceo", minutes=0))
+    traces.save(trace("trc_sam", user="denim", minutes=1))
+
+    everyone = traces.summaries(NOW - timedelta(minutes=5))
+    just_sam = traces.summaries(NOW - timedelta(minutes=5), user_id="denim")
+
+    assert [s.id for s in everyone] == ["trc_ceo", "trc_sam"]
+    assert [s.id for s in just_sam] == ["trc_sam"]
+    assert everyone[0].input_tokens == 100
+    assert everyone[0].bytes_processed == 2048
+    assert everyone[0].fallback_used is False

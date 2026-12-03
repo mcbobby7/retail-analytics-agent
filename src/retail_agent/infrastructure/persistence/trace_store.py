@@ -9,7 +9,7 @@ import json
 import sqlite3
 from datetime import datetime
 
-from retail_agent.application.tracing import Span, SpanKind, Trace
+from retail_agent.application.tracing import Span, SpanKind, Trace, TraceSummary
 from retail_agent.infrastructure.persistence.sqlite import transaction
 
 
@@ -74,6 +74,33 @@ class SqliteTraceStore:
             (user_id, limit),
         ).fetchall()
         return [self._to_trace(row) for row in rows]
+
+    def summaries(self, since: datetime, user_id: str | None = None) -> list[TraceSummary]:
+        sql = "SELECT * FROM traces WHERE started_at >= ?"
+        params: list[object] = [since.isoformat()]
+        if user_id is not None:
+            sql += " AND user_id = ?"
+            params.append(user_id)
+        rows = self._db.execute(f"{sql} ORDER BY started_at", params).fetchall()
+        return [
+            TraceSummary(
+                id=row["id"],
+                user_id=row["user_id"],
+                started_at=datetime.fromisoformat(row["started_at"]),
+                status=row["status"],
+                error=row["error"],
+                duration_ms=row["duration_ms"],
+                llm_calls=row["llm_calls"],
+                input_tokens=row["input_tokens"],
+                output_tokens=row["output_tokens"],
+                cost_usd=row["cost_usd"],
+                queries=row["queries"],
+                bytes_processed=row["bytes_processed"],
+                repairs=row["repairs"],
+                fallback_used=bool(row["fallback_used"]),
+            )
+            for row in rows
+        ]
 
     def _to_trace(self, row: sqlite3.Row) -> Trace:
         spans = [

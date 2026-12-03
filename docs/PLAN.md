@@ -179,7 +179,7 @@ Checkboxes are ticked as work lands.
 ### M7: Observability
 - [x] `feat(observability): add structured JSON logging with trace_id`
 - [x] `feat(observability): record spans for LLM calls, SQL, tokens, latency and cost`
-- [ ] `feat(observability): aggregate agent metrics`
+- [x] `feat(observability): aggregate agent metrics`
 - [ ] `feat(cli): add /trace and /stats commands`
 
 ### M8: Hybrid intelligence and personalization

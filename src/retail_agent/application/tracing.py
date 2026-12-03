@@ -120,12 +120,34 @@ class Trace:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class TraceSummary:
+    """The totals of one trace, without its spans. What metrics are built from."""
+
+    id: str
+    user_id: str
+    started_at: datetime
+    status: str
+    error: str
+    duration_ms: float
+    llm_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    queries: int
+    bytes_processed: int
+    repairs: int
+    fallback_used: bool
+
+
 class TraceStore(Protocol):
     def save(self, trace: Trace) -> None: ...
 
     def get(self, trace_id: str) -> Trace | None: ...
 
     def recent(self, user_id: str, limit: int = 10) -> list[Trace]: ...
+
+    def summaries(self, since: datetime, user_id: str | None = None) -> list[TraceSummary]: ...
 
 
 _active: ContextVar[Trace | None] = ContextVar("active_trace", default=None)
