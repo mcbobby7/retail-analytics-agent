@@ -20,7 +20,7 @@ built with clean DDD / hexagonal architecture and delivered as small, reviewable
 | Data | Provided `BigQueryRunner`, kept unchanged, wrapped in `SafeQueryRunner` |
 | Credentials | Supplied externally (`GEMINI_API_KEY`, `GOOGLE_CLOUD_PROJECT`, Application Default Credentials). Nothing is tied to our own project |
 | Storage | SQLite (reports, preferences, traces); production approach described in the HLD |
-| CLI | `typer` + `rich` |
+| CLI | `argparse` + `rich` (typer wasn't needed for a handful of flags) |
 | Knowledge graph | Not used. Join graph lives in the semantic YAML (see ADR-003) |
 
 ## 2. Architecture
@@ -67,8 +67,9 @@ retail-analytics-agent/
 ├── golden/trios/*.yaml            # seed Golden Bucket
 ├── docs/
 │   ├── PLAN.md
-│   ├── DESIGN.md                  # HLD + detailed technical explanation
-│   ├── architecture.md            # Mermaid diagrams
+│   ├── DESIGN.md                  # HLD, Mermaid diagrams, technical explanation
+│   ├── requirements.md            # how each requirement is solved
+│   ├── golden-bucket.md           # trio format, update process, retrieval
 │   └── adr/                       # architecture decision records
 ├── src/retail_agent/
 │   ├── shared/                    # errors, Result type, ids, clock
@@ -197,7 +198,7 @@ Checkboxes are ticked as work lands.
 - [x] `test(e2e): add scripted CLI conversation tests`
 
 ### M10: Documentation and release
-- [ ] `docs: add high-level design with Mermaid architecture diagram`
+- [x] `docs: add high-level design with Mermaid architecture diagram`
 - [ ] `docs: explain how each requirement is solved`
 - [ ] `docs: add setup instructions with external credentials and example run`
 - [ ] `docs: add ADR-004 (framework choice and experience level)`
