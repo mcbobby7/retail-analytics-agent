@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.8-flash"
     # Used when the main model is rate limited or down. Flash-Lite has higher free-tier limits.
     gemini_fallback_model: str = "gemini-3.5-flash-lite"
+    # For the evaluation's LLM judge. Ideally a stronger model than the one being judged.
+    eval_judge_model: str | None = None
     # The client asked for roughly 2-5 LLM calls per question.
     llm_max_calls_per_question: int = Field(default=5, ge=1, le=10)
 

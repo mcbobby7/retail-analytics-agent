@@ -21,6 +21,7 @@ dependencies = [
 
 [project.scripts]
 retail-agent = "retail_agent.interfaces.cli.app:main"
+retail-agent-eval = "retail_agent.evals.runner:main"
 
 [project.optional-dependencies]
 dev = [
