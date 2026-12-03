@@ -192,7 +192,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(personalization): hot-reload persona.yaml without restart`
 
 ### M9: Quality
-- [ ] `test(evals): add evaluation question set including adversarial cases`
+- [x] `test(evals): add evaluation question set including adversarial cases`
 - [ ] `feat(evals): add eval runner with LLM-as-judge scoring`
 - [ ] `test(e2e): add scripted CLI conversation tests`
 
