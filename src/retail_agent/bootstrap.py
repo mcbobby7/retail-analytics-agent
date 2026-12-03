@@ -11,19 +11,26 @@ from pathlib import Path
 from retail_agent.application.agent.graph import AnalyticsAgent
 from retail_agent.application.agent.tools import AnalyticsTools
 from retail_agent.application.budget import BudgetedLLM
-from retail_agent.application.ports import ReportRepository
+from retail_agent.application.ports import ReportRepository, TrioRetriever
 from retail_agent.application.reports.delete_reports import DeleteReports
 from retail_agent.application.reports.save_report import SaveReport
 from retail_agent.domain.analytics import SemanticModel
 from retail_agent.domain.privacy import PrivacyPolicy, Pseudonymizer, ResultMasker
 from retail_agent.infrastructure.bigquery.safe_runner import SafeQueryRunner, connect_bigquery
 from retail_agent.infrastructure.bigquery.schema_catalog import SchemaCatalog
+from retail_agent.infrastructure.knowledge.trio_files import load_trios
 from retail_agent.infrastructure.llm.gemini import GeminiClient
 from retail_agent.infrastructure.llm.resilience import NamedModel, ResilientLLM
 from retail_agent.infrastructure.persistence.report_repository import SqliteReportRepository
 from retail_agent.infrastructure.persistence.sqlite import open_database
 from retail_agent.infrastructure.persistence.trace_store import SqliteTraceStore
 from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
+from retail_agent.infrastructure.retrieval.embeddings import (
+    EmbeddingRetriever,
+    FallbackRetriever,
+    gemini_embedder,
+)
+from retail_agent.infrastructure.retrieval.tfidf import TfidfRetriever
 from retail_agent.infrastructure.semantic.compiler import SemanticCompiler
 from retail_agent.infrastructure.semantic.yaml_loader import load_semantic_model
 from retail_agent.infrastructure.sql.validator import FallbackSqlValidator
@@ -90,6 +97,15 @@ def build_tools(settings: Settings, config: Config) -> AnalyticsTools:
     )
 
 
+def build_retriever(settings: Settings) -> TrioRetriever:
+    trios = load_trios(settings.golden_dir / "trios")
+    tfidf = TfidfRetriever(trios)
+    if settings.trio_retrieval == "embeddings" and settings.gemini_api_key is not None:
+        embed = gemini_embedder(settings.gemini_api_key.get_secret_value())
+        return FallbackRetriever(EmbeddingRetriever(trios, embed), tfidf)
+    return tfidf
+
+
 def build_app(settings: Settings) -> App:
     """Wire everything up. Raises ConfigurationError with a readable message if setup is missing."""
     config = load_config(settings)
@@ -101,7 +117,13 @@ def build_app(settings: Settings) -> App:
     return App(
         settings=settings,
         config=config,
-        agent=AnalyticsAgent(llm=llm, tools=tools, traces=traces),
+        agent=AnalyticsAgent(
+            llm=llm,
+            tools=tools,
+            traces=traces,
+            retriever=build_retriever(settings),
+            examples_k=settings.trio_top_k,
+        ),
         llm=llm,
         reports=reports,
         traces=traces,

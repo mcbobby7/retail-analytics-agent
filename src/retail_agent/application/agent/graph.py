@@ -48,6 +48,7 @@ from retail_agent.application.agent.scrubber import OutputScrubber
 from retail_agent.application.agent.tools import AnalyticsTools, ToolOutcome, ToolStatus
 from retail_agent.application.budget import BudgetedLLM, QuestionUsage
 from retail_agent.application.llm import LLMMessage, LLMRequest
+from retail_agent.application.ports import TrioRetriever
 from retail_agent.application.tracing import (
     SpanKind,
     Trace,
@@ -57,6 +58,7 @@ from retail_agent.application.tracing import (
 )
 from retail_agent.application.tracing import active as _active_trace
 from retail_agent.domain.access import User
+from retail_agent.domain.knowledge import ScoredTrio
 from retail_agent.domain.privacy import PseudonymVault
 from retail_agent.domain.reports import ConversationId
 from retail_agent.shared.errors import AgentError
@@ -114,6 +116,8 @@ class AgentState(TypedDict, total=False):
     session: AgentSession
     verdict: GuardVerdict
     plan: Plan
+    # Golden Bucket trios similar to the question, used as examples.
+    examples: list[ScoredTrio]
     # The steps as they stand now. Repairs replace entries here.
     steps: list[QueryStep]
     outcomes: list[ToolOutcome]
@@ -149,6 +153,8 @@ class AnalyticsAgent:
         scrubber: OutputScrubber | None = None,
         today: Callable[[], date] = date.today,
         traces: TraceStore | None = None,
+        retriever: TrioRetriever | None = None,
+        examples_k: int = 3,
     ) -> None:
         self._llm = llm
         self._tools = tools
@@ -156,6 +162,8 @@ class AnalyticsAgent:
         self._scrubber = scrubber or OutputScrubber()
         self._today = today
         self._traces = traces
+        self._retriever = retriever
+        self._examples_k = examples_k
         self._graph = self._build()
 
     # --- Wiring ---
@@ -302,11 +310,13 @@ class AnalyticsAgent:
 
     def plan_node(self, state: AgentState) -> AgentState:
         session = state["session"]
+        examples = self._recall(state["question"])
         system = prompts.planner_prompt(
             menu=self._tools.describe_schema(),
             user=session.user,
             today=self._today(),
             max_steps=MAX_STEPS,
+            examples=examples,
         )
         request = LLMRequest(
             system=system,
@@ -323,8 +333,8 @@ class AnalyticsAgent:
                 if status is ReplyStatus.CLARIFY
                 else "I can help with questions about sales, products, orders and customers."
             )
-            return {"plan": plan, "answer": reply, "status": status}
-        return {"plan": plan}
+            return {"plan": plan, "examples": examples, "answer": reply, "status": status}
+        return {"plan": plan, "examples": examples}
 
     def execute_node(self, state: AgentState) -> AgentState:
         session = state["session"]
@@ -386,7 +396,7 @@ class AnalyticsAgent:
     def answer_node(self, state: AgentState) -> AgentState:
         results = [o.for_model() for o in state["outcomes"]]
         request = LLMRequest(
-            system=prompts.answer_prompt(today=self._today()),
+            system=prompts.answer_prompt(today=self._today(), examples=state.get("examples", [])),
             messages=(
                 # The last couple of turns, so a follow-up like "and by month?" reads naturally.
                 *state["session"].memory.as_messages(ANSWER_CONTEXT_TURNS),
@@ -399,6 +409,20 @@ class AnalyticsAgent:
         return {"answer": text, "status": ReplyStatus.ANSWERED}
 
     # --- Helpers ---
+
+    def _recall(self, question: str) -> list[ScoredTrio]:
+        """The closest Golden Bucket trios. Never fails the question: no examples is fine."""
+        if self._retriever is None or self._examples_k == 0:
+            return []
+        with span(SpanKind.STEP, "retrieve") as details:
+            try:
+                found = self._retriever.similar(question, self._examples_k)
+            except Exception as error:
+                logger.warning("trio retrieval failed: %s", error)
+                details.update(_failed=True, _error=str(error))
+                return []
+            details["trios"] = [f"{f.trio.id} ({f.score:.2f})" for f in found]
+        return found
 
     def _run_step(self, step: QueryStep, session: AgentSession) -> ToolOutcome:
         with span(SpanKind.QUERY, step.tool, purpose=step.purpose) as details:

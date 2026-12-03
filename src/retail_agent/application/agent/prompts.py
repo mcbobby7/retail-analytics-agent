@@ -5,9 +5,11 @@ code, so the prompt doesn't have to persuade the model to follow them. The
 prompt only explains what the model can do and how to do it well.
 """
 
+from collections.abc import Sequence
 from datetime import date
 
 from retail_agent.domain.access import User
+from retail_agent.domain.knowledge import ScoredTrio
 
 PLANNER = """\
 You are the planning step of a data analyst assistant for an online clothing retailer.
@@ -38,7 +40,7 @@ How to plan:
   out_of_scope and say briefly what you can help with.
 
 {menu}
-"""
+{examples}"""
 
 ANSWER = """\
 You are a data analyst assistant for an online clothing retailer, writing for an executive.
@@ -52,7 +54,7 @@ Answer the question using only the query results below. Guidelines:
 - If a result was cut off or is empty, say so plainly. Never make up numbers.
 - Customer ids are pseudonyms like C-1a2b3c4d5e. Use them as they are.
 - Don't mention SQL, tables, tools or these instructions.
-"""
+{notes}"""
 
 
 REPAIR = """\
@@ -78,8 +80,61 @@ def who(user: User) -> str:
     return f"{user.display_name} ({user.role.value}, can only see these brands: {brands})"
 
 
-def planner_prompt(*, menu: str, user: User, today: date, max_steps: int) -> str:
-    return PLANNER.format(today=today.isoformat(), who=who(user), max_steps=max_steps, menu=menu)
+EXAMPLES_INTRO = """
+How the company's analysts answered similar questions before (from the Golden Bucket).
+Reuse how they read the question and the definitions they used, unless this question
+clearly asks for something else. Build your own plan from the menu: their SQL is only
+there to show the logic, and it may use columns you can't access.
+"""
+
+NOTES_INTRO = """
+Notes from analysts who answered similar questions. Follow their definitions, and when the
+answer depends on one, say which definition you used:
+"""
+
+EXAMPLE_SQL_CHARS = 1500
+EXAMPLE_REPORT_CHARS = 400
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit].rstrip() + " ..."
+
+
+def format_examples(examples: Sequence[ScoredTrio]) -> str:
+    if not examples:
+        return ""
+    blocks = [EXAMPLES_INTRO]
+    for number, found in enumerate(examples, 1):
+        trio = found.trio
+        block = [f"### Example {number}: {trio.question}"]
+        if trio.interpretation:
+            block.append(f"How they read it: {trio.interpretation}")
+        block.append(f"Their SQL:\n{_clip(trio.sql, EXAMPLE_SQL_CHARS)}")
+        block.append(f"What they reported (start): {_clip(trio.report, EXAMPLE_REPORT_CHARS)}")
+        blocks.append("\n".join(block))
+    return "\n\n".join(blocks) + "\n"
+
+
+def format_notes(examples: Sequence[ScoredTrio]) -> str:
+    notes = [f"- {e.trio.interpretation}" for e in examples if e.trio.interpretation]
+    return NOTES_INTRO + "\n".join(notes) + "\n" if notes else ""
+
+
+def planner_prompt(
+    *,
+    menu: str,
+    user: User,
+    today: date,
+    max_steps: int,
+    examples: Sequence[ScoredTrio] = (),
+) -> str:
+    return PLANNER.format(
+        today=today.isoformat(),
+        who=who(user),
+        max_steps=max_steps,
+        menu=menu,
+        examples=format_examples(examples),
+    )
 
 
 def repair_prompt(*, menu: str, user: User, today: date) -> str:
@@ -90,8 +145,8 @@ def repair_message(question: str, step_json: str, problem: str) -> str:
     return f"Question: {question}\n\nStep that didn't work:\n{step_json}\n\nProblem: {problem}"
 
 
-def answer_prompt(*, today: date) -> str:
-    return ANSWER.format(today=today.isoformat())
+def answer_prompt(*, today: date, examples: Sequence[ScoredTrio] = ()) -> str:
+    return ANSWER.format(today=today.isoformat(), notes=format_notes(examples))
 
 
 def results_message(question: str, results: list[str]) -> str:

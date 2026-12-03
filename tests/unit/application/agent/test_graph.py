@@ -347,3 +347,68 @@ def test_a_broken_trace_store_never_breaks_the_answer() -> None:
     )
 
     assert a.ask("Revenue by category?", AgentSession(CEO)).status is ReplyStatus.ANSWERED
+
+
+# --- Golden Bucket examples ---
+
+
+def test_similar_trios_reach_the_planner_and_their_notes_reach_the_answer() -> None:
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    from retail_agent.domain.knowledge import ScoredTrio, Trio
+
+    churn = Trio.from_analyst(
+        question="Why did churn spike last month?",
+        sql="SELECT user_id FROM orders",
+        report="Churn rose because of Facebook customers.",
+        author="analyst",
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    churn = replace(churn, interpretation="Churn means no purchase in 90 days.")
+
+    class OneTrio:
+        def similar(self, question: str, k: int = 3) -> list[ScoredTrio]:
+            return [ScoredTrio(churn, 0.6)]
+
+    llm = ScriptedLLM([REVENUE_BY_CATEGORY, "ok"])
+    tools, _ = make_tools()
+    a = AnalyticsAgent(
+        llm=BudgetedLLM(llm, max_calls=5), tools=tools, today=lambda: TODAY, retriever=OneTrio()
+    )
+
+    reply = a.ask("Is churn getting worse?", AgentSession(CEO))
+
+    planner, answer = llm.requests[0].system, llm.requests[1].system
+    assert "Why did churn spike last month?" in planner
+    assert "Churn means no purchase in 90 days." in planner
+    assert "SELECT user_id FROM orders" in planner
+    assert "Churn means no purchase in 90 days." in answer
+    assert "SELECT user_id" not in answer
+    assert reply.trace is not None
+    (retrieve,) = [s for s in reply.trace.spans if s.name == "retrieve"]
+    assert retrieve.attributes["trios"] == [f"{churn.id} (0.60)"]
+
+
+def test_no_similar_trios_means_no_examples_section() -> None:
+    a, llm, _ = agent([REVENUE_BY_CATEGORY, "ok"])
+
+    a.ask("Revenue by category?", AgentSession(CEO))
+
+    assert "Golden Bucket" not in llm.requests[0].system
+
+
+def test_a_broken_retriever_doesnt_stop_the_question() -> None:
+    class Broken:
+        def similar(self, question: str, k: int = 3) -> list[object]:
+            raise RuntimeError("index missing")
+
+    tools, _ = make_tools()
+    a = AnalyticsAgent(
+        llm=BudgetedLLM(ScriptedLLM([REVENUE_BY_CATEGORY, "ok"]), max_calls=5),
+        tools=tools,
+        today=lambda: TODAY,
+        retriever=Broken(),  # type: ignore[arg-type]
+    )
+
+    assert a.ask("Revenue by category?", AgentSession(CEO)).status is ReplyStatus.ANSWERED

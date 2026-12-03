@@ -18,6 +18,7 @@ def settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
         "gemini_api_key": SecretStr("test-key"),
         "config_dir": ROOT / "config",
+        "golden_dir": ROOT / "golden",
         "google_cloud_project": "test-project",
     }
     values.update(overrides)
@@ -69,3 +70,18 @@ def test_missing_google_credentials_are_a_setup_error(monkeypatch: pytest.Monkey
         bootstrap.build_app(settings())
 
     assert "gcloud auth application-default login" in caught.value.user_message
+
+
+def test_the_retriever_uses_the_seed_bucket() -> None:
+    found = bootstrap.build_retriever(settings()).similar("why did churn spike?", k=1)
+
+    assert [f.trio.id for f in found] == ["trio_churn_last_month"]
+
+
+def test_embeddings_are_used_only_when_asked_for() -> None:
+    from retail_agent.infrastructure.retrieval.embeddings import FallbackRetriever
+    from retail_agent.infrastructure.retrieval.tfidf import TfidfRetriever
+
+    assert isinstance(bootstrap.build_retriever(settings()), TfidfRetriever)
+    chosen = bootstrap.build_retriever(settings(trio_retrieval="embeddings"))
+    assert isinstance(chosen, FallbackRetriever)
