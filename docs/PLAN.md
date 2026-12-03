@@ -183,11 +183,12 @@ Checkboxes are ticked as work lands.
 - [x] `feat(cli): add /trace and /stats commands`
 
 ### M8: Hybrid intelligence and personalization
-- [ ] `docs: define Golden Bucket trio format, update process and query-time retrieval`
+- [x] `docs: define Golden Bucket trio format, update process and query-time retrieval`
 - [ ] `feat(knowledge): add seed golden trios`
 - [ ] `feat(retrieval): add trio retriever (TF-IDF, optional embeddings)`
 - [ ] `feat(agent): inject top-k similar trios into planning`
 - [ ] `feat(personalization): persist preferences and learn them from feedback`
+- [ ] `feat(knowledge): save answers marked good as draft trios for review`
 - [ ] `feat(personalization): hot-reload persona.yaml without restart`
 
 ### M9: Quality
