@@ -201,7 +201,7 @@ Checkboxes are ticked as work lands.
 - [x] `docs: add high-level design with Mermaid architecture diagram`
 - [x] `docs: explain how each requirement is solved`
 - [x] `docs: add setup instructions with external credentials and example run`
-- [ ] `docs: add ADR-004 (framework choice and experience level)`
+- [x] `docs: add ADR-004 (framework choice and experience level)`
 - [ ] `chore: release v0.1.0`
 
 **Total: ~58 commits.** The four requirements graded in code are covered by M3–M7, so those come before anything optional.
