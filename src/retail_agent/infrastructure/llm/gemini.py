@@ -13,6 +13,8 @@ every attempt against the per-question budget.
 import logging
 import re
 import time
+from importlib import import_module
+from importlib.util import find_spec
 from typing import Any
 
 from google import genai
@@ -27,6 +29,12 @@ logger = logging.getLogger(__name__)
 
 SERVICE = "gemini"
 _RETRY_DELAY = re.compile(r"^(\d+(?:\.\d+)?)s$")
+# Timeouts and dropped connections. The SDK lets these through as they are, and
+# which of the two libraries raises them depends on what's installed.
+_NETWORK_ERRORS: tuple[type[Exception], ...] = (
+    OSError,
+    *(import_module(name).TransportError for name in ("httpx", "httpx2") if find_spec(name)),
+)
 _TRANSIENT_CODES = frozenset({500, 502, 503, 504})
 
 
@@ -81,7 +89,11 @@ class GeminiClient:
             api_key=settings.gemini_api_key.get_secret_value(),
             http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
         )
-        return cls(client, model or settings.gemini_model)
+        return cls(
+            client,
+            model or settings.gemini_model,
+            timeout_seconds=settings.gemini_timeout_seconds,
+        )
 
     def _config(self, request: LLMRequest) -> types.GenerateContentConfig:
         config = types.GenerateContentConfig(
@@ -106,8 +118,9 @@ class GeminiClient:
             )
         except genai_errors.APIError as error:
             raise translate_error(error, self.model) from error
-        except (TimeoutError, ConnectionError, OSError) as error:
-            raise ExternalServiceError(SERVICE, f"{self.model}: {error}") from error
+        except _NETWORK_ERRORS as error:
+            detail = f"{self.model}: {type(error).__name__} {error}".strip()
+            raise ExternalServiceError(SERVICE, detail, retryable=True) from error
         latency_ms = (time.perf_counter() - started) * 1000
 
         text = response.text or ""

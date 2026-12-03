@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.8-flash"
     # Used when the main model is rate limited or down. Flash-Lite has higher free-tier limits.
     gemini_fallback_model: str = "gemini-3.5-flash-lite"
+    # How long one call may take before we try something else. Gemini's minimum is 10.
+    gemini_timeout_seconds: float = Field(default=20.0, ge=10)
     # For the evaluation's LLM judge. Ideally a stronger model than the one being judged.
     eval_judge_model: str | None = None
     # The client asked for roughly 2-5 LLM calls per question.

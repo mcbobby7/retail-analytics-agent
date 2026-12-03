@@ -25,9 +25,14 @@ class ScriptedModel:
     name: str
     failures: Sequence[Exception] = ()
     calls: int = 0
+    # Lets a call take time, like a timeout does.
+    clock: "Clock | None" = None
+    seconds: float = 0.0
 
     def generate(self, request: LLMRequest) -> LLMResponse:
         self.calls += 1
+        if self.clock is not None:
+            self.clock.now += self.seconds
         if self.calls <= len(self.failures):
             raise self.failures[self.calls - 1]
         return LLMResponse(text=f"answer from {self.name}", model=self.name)
@@ -63,6 +68,7 @@ def llm(*models: ScriptedModel, clock: Clock | None = None) -> tuple[ResilientLL
             m.name: CircuitBreaker(failure_threshold=2, reset_after=60, clock=clock) for m in models
         },
         sleep=clock.sleep,
+        clock=clock,
         rng=lambda: 0.5,
     )
     return resilient, clock
@@ -155,7 +161,76 @@ def test_a_bad_key_stops_everything_immediately() -> None:
     assert lite.calls == 0
 
 
+# --- Not keeping people waiting ---
+
+
+def test_a_model_that_times_out_is_not_retried_when_there_is_a_fallback() -> None:
+    clock = Clock()
+    main = ScriptedModel("main", [busy()] * 9, clock=clock, seconds=20)
+    resilient, _ = llm(main, ScriptedModel("lite"), clock=clock)
+
+    response = resilient.generate(REQUEST)
+
+    assert response.text == "answer from lite"
+    assert main.calls == 1
+    assert clock.now == 20
+
+
+def test_a_timeout_is_retried_once_when_nothing_else_can_answer() -> None:
+    clock = Clock()
+    only = ScriptedModel("only", [busy()] * 9, clock=clock, seconds=20)
+    resilient, _ = llm(only, clock=clock)
+
+    with pytest.raises(ExternalServiceError):
+        resilient.generate(REQUEST)
+
+    assert only.calls == 2
+
+
+def test_a_model_is_the_last_hope_when_its_fallback_is_being_skipped() -> None:
+    clock = Clock()
+    main = ScriptedModel("main", [busy()], clock=clock, seconds=20)
+    resilient, _ = llm(main, ScriptedModel("lite"), clock=clock)
+    for _ in range(2):
+        resilient.breaker("lite").record_failure()
+
+    assert resilient.generate(REQUEST).text == "answer from main"
+
+
+def test_a_model_coming_back_gets_a_single_test_call() -> None:
+    main = ScriptedModel("main", [busy()] * 100)
+    resilient, clock = llm(main, ScriptedModel("lite"))
+    resilient.generate(REQUEST)
+    resilient.generate(REQUEST)
+    clock.now += 61
+    calls_before = main.calls
+
+    resilient.generate(REQUEST)
+
+    assert main.calls == calls_before + 1
+
+
 # --- Circuit breaker ---
+
+
+def test_the_cool_down_grows_while_a_model_stays_down_and_resets_when_it_recovers() -> None:
+    clock = Clock()
+    b = CircuitBreaker(failure_threshold=1, reset_after=60, max_reset_after=200, clock=clock)
+    b.record_failure()
+    waits = []
+    for _ in range(3):
+        start = clock.now
+        while not b.allows_call():
+            clock.now += 1
+        waits.append(clock.now - start)
+        b.record_failure()
+    clock.now += 200
+    b.record_success()
+    b.record_failure()
+    clock.now += 60
+
+    assert waits == [60, 120, 200]
+    assert b.allows_call()
 
 
 def test_a_failing_model_is_skipped_after_a_few_failures() -> None:

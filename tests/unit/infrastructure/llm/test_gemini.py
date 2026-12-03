@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 import pytest
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -135,6 +136,20 @@ def test_server_errors_are_retryable(code: int) -> None:
         client.generate(REQUEST)
 
     assert caught.value.retryable
+
+
+@pytest.mark.parametrize(
+    "error",
+    [httpx.ReadTimeout("slow"), httpx.ConnectError("refused"), ConnectionResetError("reset")],
+)
+def test_timeouts_and_dropped_connections_are_retryable(error: Exception) -> None:
+    client, _ = gemini(error)
+
+    with pytest.raises(ExternalServiceError) as caught:
+        client.generate(REQUEST)
+
+    assert caught.value.retryable
+    assert type(error).__name__ in caught.value.detail
 
 
 def test_a_bad_key_is_a_setup_problem_not_a_retry() -> None:

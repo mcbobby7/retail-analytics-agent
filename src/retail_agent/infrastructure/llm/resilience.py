@@ -6,12 +6,15 @@ things stack up here:
 1. **Retry with backoff.** A temporary failure (429, 5xx, timeout) is retried
    a couple of times with exponential backoff and jitter. If Gemini says how
    long to wait, we wait that long instead, unless it's longer than we're
-   willing to keep someone waiting, in which case we move on.
+   willing to keep someone waiting, in which case we move on. While there's
+   another model to try, we only spend a few seconds on retries: an overloaded
+   model tends to stay overloaded, and the person is waiting.
 2. **Model fallback.** If the main model still fails, the same request goes to
    the fallback model (Flash-Lite by default, which has higher free limits).
 3. **Circuit breaker.** After a few failures in a row a model is skipped for a
    while, so we don't make every question wait through retries on a model
-   that's clearly down. After the cool-down one test call is let through.
+   that's clearly down. After the cool-down one test call is let through, and
+   if that fails too the next cool-down is twice as long.
 
 A bad API key stops everything straight away, since no amount of retrying or
 switching models will fix it.
@@ -42,10 +45,14 @@ class CircuitBreaker:
         *,
         failure_threshold: int = 3,
         reset_after: float = 60.0,
+        max_reset_after: float | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._threshold = failure_threshold
+        self._first_reset = reset_after
         self._reset_after = reset_after
+        # How far the cool-down can grow. By default it doesn't.
+        self._max_reset = max_reset_after or reset_after
         self._clock = clock
         self._failures = 0
         self._opened_at: float | None = None
@@ -64,10 +71,14 @@ class CircuitBreaker:
     def record_success(self) -> None:
         self._failures = 0
         self._opened_at = None
+        self._reset_after = self._first_reset
 
     def record_failure(self) -> None:
         self._failures += 1
-        if self.state is BreakerState.HALF_OPEN or self._failures >= self._threshold:
+        if self.state is BreakerState.HALF_OPEN:
+            self._reset_after = min(self._reset_after * 2, self._max_reset)
+            self._opened_at = self._clock()
+        elif self._failures >= self._threshold:
             self._opened_at = self._clock()
 
 
@@ -77,6 +88,10 @@ class RetryPolicy:
     base_delay: float = 1.0
     # The longest we'll wait between attempts before giving up on this model.
     max_delay: float = 20.0
+    # No more retries once a model has taken this long. It's short while there's
+    # another model to switch to, and longer when this one is the last hope.
+    patience: float = 8.0
+    last_patience: float = 30.0
 
     def backoff(self, attempt: int, rng: Callable[[], float]) -> float:
         # "Full jitter": a random wait up to the exponential cap, so retries
@@ -99,14 +114,21 @@ class ResilientLLM:
         policy: RetryPolicy = RetryPolicy(),
         breakers: dict[str, CircuitBreaker] | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
         rng: Callable[[], float] = random.random,
     ) -> None:
         if not models:
             raise ValueError("At least one model is needed.")
         self._models = tuple(models)
         self._policy = policy
-        self._breakers = breakers or {m.name: CircuitBreaker() for m in models}
+        # Only models with a fallback get a growing cool-down. The last one should be
+        # tried again soon, because nothing else can answer.
+        self._breakers = breakers or {
+            m.name: CircuitBreaker(max_reset_after=None if m is models[-1] else 600.0)
+            for m in models
+        }
         self._sleep = sleep
+        self._clock = clock
         self._rng = rng
 
     def breaker(self, name: str) -> CircuitBreaker:
@@ -115,14 +137,28 @@ class ResilientLLM:
     def generate(self, request: LLMRequest) -> LLMResponse:
         tried: list[str] = []
         last_error: ExternalServiceError | None = None
+        available: list[NamedModel] = []
         for model in self._models:
-            breaker = self.breaker(model.name)
-            if not breaker.allows_call():
+            if self.breaker(model.name).allows_call():
+                available.append(model)
+            else:
                 logger.warning("skipping %s, its circuit breaker is open", model.name)
-                continue
+
+        for model in available:
+            breaker = self.breaker(model.name)
             tried.append(model.name)
+            is_test_call = breaker.state is BreakerState.HALF_OPEN
             try:
-                response = self._with_retries(model, request)
+                response = self._with_retries(
+                    model,
+                    request,
+                    retries=0 if is_test_call else self._policy.retries,
+                    patience=(
+                        self._policy.last_patience
+                        if model is available[-1]
+                        else self._policy.patience
+                    ),
+                )
             except ExternalServiceError as error:
                 breaker.record_failure()
                 last_error = error
@@ -137,16 +173,19 @@ class ResilientLLM:
             )
         raise last_error
 
-    def _with_retries(self, model: NamedModel, request: LLMRequest) -> LLMResponse:
+    def _with_retries(
+        self, model: NamedModel, request: LLMRequest, *, retries: int, patience: float
+    ) -> LLMResponse:
         attempt = 0
+        started = self._clock()
         while True:
             try:
                 return model.client.generate(request)
             except ExternalServiceError as error:
-                if not error.retryable or attempt >= self._policy.retries:
+                if not error.retryable or attempt >= retries:
                     raise
                 wait = self._wait_before_retry(error, attempt)
-                if wait is None:
+                if wait is None or self._clock() - started + wait > patience:
                     raise
                 logger.info(
                     "retrying %s in %.1fs (attempt %d): %s",

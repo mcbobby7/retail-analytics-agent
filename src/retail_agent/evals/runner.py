@@ -247,7 +247,10 @@ def main(argv: Sequence[str] | None = None, *, console: Console | None = None) -
         judge = None
         if not args.no_judge:
             judge_settings = settings.model_copy(
-                update={"gemini_model": settings.eval_judge_model or settings.gemini_model}
+                update={
+                    "gemini_model": settings.eval_judge_model or settings.gemini_model,
+                    "gemini_timeout_seconds": 60.0,  # nobody is waiting on the judge
+                }
             )
             judge = Judge(build_llm(judge_settings))
     except Exception as error:
