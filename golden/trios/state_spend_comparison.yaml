@@ -1,0 +1,35 @@
+id: trio_state_spend_comparison
+question: Why are customers in Texas spending less than customers in California?
+tags: [state, region, spend, average order value, comparison, underspending]
+author: analytics-team
+created_at: 2026-07-21
+status: approved
+
+interpretation: >-
+  "Spending less" can mean fewer customers, fewer orders per customer, or smaller orders.
+  Break it into those three before explaining anything. Compare per customer, not totals,
+  since the states have very different numbers of customers. State is aggregate-only, so
+  results are always per state, never per person.
+
+sql: |
+  SELECT
+    u.state,
+    COUNT(DISTINCT oi.user_id) AS customers,
+    COUNT(DISTINCT oi.order_id) AS orders,
+    ROUND(SUM(oi.sale_price), 2) AS revenue,
+    ROUND(SAFE_DIVIDE(COUNT(DISTINCT oi.order_id), COUNT(DISTINCT oi.user_id)), 2)
+      AS orders_per_customer,
+    ROUND(SAFE_DIVIDE(SUM(oi.sale_price), COUNT(DISTINCT oi.order_id)), 2) AS avg_order_value
+  FROM `bigquery-public-data.thelook_ecommerce.order_items` AS oi
+  JOIN `bigquery-public-data.thelook_ecommerce.users` AS u ON u.id = oi.user_id
+  WHERE oi.status NOT IN ('Cancelled', 'Returned')
+    AND u.state IN ('Texas', 'California')
+  GROUP BY u.state
+  HAVING COUNT(DISTINCT oi.user_id) >= 5
+
+report: |
+  Per customer, Texas spends 9% less than California. It's not basket size: average order
+  value is within $2. The gap is frequency: Texas customers place 1.21 orders each against
+  1.34 in California.
+
+  **Actions:** test a second-purchase offer in Texas. Price changes won't close this gap.

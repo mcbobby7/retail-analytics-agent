@@ -1,0 +1,49 @@
+id: trio_churn_last_month
+question: Why did our churn rate spike last month?
+tags: [churn, retention, customers, repeat purchase, monthly]
+author: analytics-team
+created_at: 2026-09-08
+status: approved
+
+interpretation: >-
+  There's no subscription, so churn has to be defined from behaviour. We use: a customer
+  who bought in the 90 days before the month started and didn't buy during the month.
+  Always state the definition in the answer. To explain a spike, split churned customers
+  by traffic source and by the category of their last purchase, and compare to the month
+  before.
+
+sql: |
+  WITH active_before AS (
+    SELECT DISTINCT user_id
+    FROM `bigquery-public-data.thelook_ecommerce.orders`
+    WHERE DATE(created_at) >= DATE_SUB(DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH), INTERVAL 90 DAY)
+      AND DATE(created_at) < DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH)
+  ),
+  active_last_month AS (
+    SELECT DISTINCT user_id
+    FROM `bigquery-public-data.thelook_ecommerce.orders`
+    WHERE DATE(created_at) >= DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH)
+      AND DATE(created_at) < DATE_TRUNC(CURRENT_DATE(), MONTH)
+  )
+  SELECT
+    u.traffic_source,
+    COUNT(*) AS active_before,
+    COUNTIF(l.user_id IS NULL) AS churned,
+    ROUND(SAFE_DIVIDE(COUNTIF(l.user_id IS NULL), COUNT(*)) * 100, 1) AS churn_pct
+  FROM active_before AS b
+  JOIN `bigquery-public-data.thelook_ecommerce.users` AS u ON u.id = b.user_id
+  LEFT JOIN active_last_month AS l ON l.user_id = b.user_id
+  GROUP BY u.traffic_source
+  HAVING COUNT(*) >= 5
+  ORDER BY churned DESC
+
+report: |
+  Churn (bought in the previous 90 days, nothing last month) went from 71% to 76%. Almost
+  all of the rise is customers who came in through Facebook: their churn jumped from 70%
+  to 84%, while Search and Organic held steady.
+
+  That matches the end of the summer Facebook campaign: those customers came for the
+  promotion and didn't return.
+
+  **Actions:** don't judge campaigns on first orders alone. Track 90-day repeat rate per
+  campaign, and follow up promo customers with a second-order offer.

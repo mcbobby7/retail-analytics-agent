@@ -62,6 +62,8 @@ class Trio:
     status: TrioStatus
     created_at: datetime
     tags: frozenset[str] = frozenset()
+    # How the analyst read the question: definitions and judgment calls.
+    interpretation: str = ""
     author: str = ""
     reviewed_by: str = ""
     retired_reason: str = ""
@@ -144,7 +146,7 @@ class Trio:
     @property
     def search_text(self) -> str:
         """What retrieval matches new questions against: the question plus its tags."""
-        return " ".join([self.question, *sorted(self.tags)])
+        return " ".join([self.question, *sorted(t.replace("-", " ") for t in self.tags)])
 
 
 def _clean_tags(tags: Iterable[str]) -> frozenset[str]:

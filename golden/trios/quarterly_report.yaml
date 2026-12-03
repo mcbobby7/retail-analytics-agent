@@ -1,0 +1,40 @@
+id: trio_quarterly_report
+question: Create a report for Q1 including insights and action items for Q2
+tags: [report, quarterly, insights, action items, summary, revenue, customers]
+author: analytics-team
+created_at: 2026-04-07
+status: approved
+
+interpretation: >-
+  A quarterly report covers four things, each compared with the previous quarter: revenue
+  and orders, the categories that moved most, new versus returning customers, and returns.
+  End with 3 to 5 concrete action items, each tied to a number in the report. One query per
+  section is fine; don't try to do everything in one.
+
+sql: |
+  SELECT
+    DATE_TRUNC(DATE(oi.created_at), QUARTER) AS quarter,
+    ROUND(SUM(IF(oi.status NOT IN ('Cancelled', 'Returned'), oi.sale_price, 0)), 2) AS revenue,
+    COUNT(DISTINCT oi.order_id) AS orders,
+    COUNT(DISTINCT oi.user_id) AS customers,
+    ROUND(SAFE_DIVIDE(COUNTIF(oi.status = 'Returned'),
+                      COUNTIF(oi.status IN ('Complete', 'Returned'))) * 100, 1) AS return_rate_pct
+  FROM `bigquery-public-data.thelook_ecommerce.order_items` AS oi
+  WHERE DATE(oi.created_at) BETWEEN '2025-10-01' AND '2026-03-31'
+  GROUP BY quarter
+  ORDER BY quarter
+
+report: |
+  ## Q1 2026 summary
+
+  - **Revenue** $1.62M, up 11% on Q4, on 9% more orders.
+  - **Categories:** Outerwear fell 18% after winter; Jeans (+21%) and Tops (+15%) made up
+    for it.
+  - **Customers:** 64% of buyers were new. Returning customers spent 1.4x more per order.
+  - **Returns** steady at 10.2%.
+
+  ## Action items for Q2
+
+  1. Shift the outerwear budget to jeans and tops, which grew fastest.
+  2. Launch a second-purchase offer: returning customers are worth 1.4x per order.
+  3. Keep watching dress returns, which rose from 11% to 12.6%.

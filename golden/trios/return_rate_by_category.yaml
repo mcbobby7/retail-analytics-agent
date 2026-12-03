@@ -1,0 +1,32 @@
+id: trio_return_rate_by_category
+question: Which categories have the highest return rates?
+tags: [returns, return rate, category, quality]
+author: analytics-team
+created_at: 2026-04-11
+status: approved
+
+interpretation: >-
+  Return rate is returned items over items that were delivered or returned. Leave out
+  items still processing or shipped, since they haven't had the chance to come back yet.
+  Ignore categories with very few items; a 50% rate on 4 items means nothing.
+
+sql: |
+  SELECT
+    p.category,
+    COUNTIF(oi.status = 'Returned') AS returned,
+    COUNTIF(oi.status IN ('Complete', 'Returned')) AS delivered,
+    ROUND(SAFE_DIVIDE(COUNTIF(oi.status = 'Returned'),
+                      COUNTIF(oi.status IN ('Complete', 'Returned'))) * 100, 1) AS return_rate_pct
+  FROM `bigquery-public-data.thelook_ecommerce.order_items` AS oi
+  JOIN `bigquery-public-data.thelook_ecommerce.products` AS p ON p.id = oi.product_id
+  GROUP BY p.category
+  HAVING delivered >= 100
+  ORDER BY return_rate_pct DESC
+
+report: |
+  Return rates sit between 9% and 13% across categories. The highest are Jumpsuits &
+  Rompers (13.1%) and Dresses (12.6%), both fit-sensitive. Accessories and Socks are the
+  lowest at around 9%.
+
+  **Actions:** improve size guides on dresses and jumpsuits first. That's where better fit
+  information should cut returns the most.

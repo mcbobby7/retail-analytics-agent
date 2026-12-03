@@ -1,0 +1,31 @@
+id: trio_top_customers_by_spend
+question: Who are our top 10 customers by total spend, and what do they buy?
+tags: [customers, spend, top, loyalty]
+author: analytics-team
+created_at: 2026-05-18
+status: approved
+
+interpretation: >-
+  Spend is lifetime revenue per customer, excluding cancelled and returned items. Never
+  show names or emails: customers are referred to by id only (the agent shows pseudonyms).
+  Add order count and favourite category so the list says something about behaviour.
+
+sql: |
+  SELECT
+    oi.user_id,
+    ROUND(SUM(oi.sale_price), 2) AS total_spend,
+    COUNT(DISTINCT oi.order_id) AS orders,
+    APPROX_TOP_COUNT(p.category, 1)[OFFSET(0)].value AS top_category
+  FROM `bigquery-public-data.thelook_ecommerce.order_items` AS oi
+  JOIN `bigquery-public-data.thelook_ecommerce.products` AS p ON p.id = oi.product_id
+  WHERE oi.status NOT IN ('Cancelled', 'Returned')
+  GROUP BY oi.user_id
+  ORDER BY total_spend DESC
+  LIMIT 10
+
+report: |
+  Our top 10 customers spent between $1.4k and $2.1k each, over 4 to 9 orders. Most of
+  them buy outerwear and jeans, the higher-priced categories, rather than buying often.
+
+  **Actions:** a loyalty perk aimed at repeat outerwear buyers would reach this group
+  directly.

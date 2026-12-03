@@ -1,0 +1,37 @@
+id: trio_category_growth_quarter
+question: Which product categories drove revenue growth in Q3 compared to Q2?
+tags: [revenue, category, quarter-over-quarter, growth, comparison]
+author: analytics-team
+created_at: 2026-10-04
+status: approved
+
+interpretation: >-
+  Compare two full quarters side by side and rank by absolute growth, not percentage: a
+  small category doubling matters less than a big one growing 10%. Revenue excludes
+  cancelled and returned items.
+
+sql: |
+  WITH by_quarter AS (
+    SELECT
+      p.category,
+      SUM(IF(DATE(oi.created_at) BETWEEN '2026-04-01' AND '2026-06-30', oi.sale_price, 0)) AS q2,
+      SUM(IF(DATE(oi.created_at) BETWEEN '2026-07-01' AND '2026-09-30', oi.sale_price, 0)) AS q3
+    FROM `bigquery-public-data.thelook_ecommerce.order_items` AS oi
+    JOIN `bigquery-public-data.thelook_ecommerce.products` AS p ON p.id = oi.product_id
+    WHERE oi.status NOT IN ('Cancelled', 'Returned')
+    GROUP BY p.category
+  )
+  SELECT category, ROUND(q2, 2) AS q2, ROUND(q3, 2) AS q3, ROUND(q3 - q2, 2) AS growth,
+    ROUND(SAFE_DIVIDE(q3 - q2, q2) * 100, 1) AS growth_pct
+  FROM by_quarter
+  ORDER BY growth DESC
+
+report: |
+  Q3 revenue was up 14% on Q2. Three categories account for most of it: Outerwear & Coats
+  (+$38k, +31%), Jeans (+$22k, +12%) and Sweaters (+$17k, +26%). That's the seasonal shift
+  starting early.
+
+  Swim fell 22% as expected after summer, and Shorts by 18%.
+
+  **Actions for Q4:** keep outerwear well stocked through December, and clear remaining
+  swim stock with a bundle rather than a deep discount.

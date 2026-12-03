@@ -1,0 +1,33 @@
+id: trio_brand_comparison
+question: Compare Levi's and Calvin Klein. Which performs better and why?
+tags: [brand, comparison, performance, margin, product]
+author: analytics-team
+created_at: 2026-08-14
+status: approved
+
+interpretation: >-
+  "Performs better" isn't just revenue. Compare revenue, items sold, average selling price,
+  margin % and return rate, then explain the difference from those parts: a brand can win
+  on revenue while losing on margin. Use the same time window for both.
+
+sql: |
+  SELECT
+    p.brand,
+    ROUND(SUM(oi.sale_price), 2) AS revenue,
+    COUNT(*) AS items_sold,
+    ROUND(AVG(oi.sale_price), 2) AS avg_selling_price,
+    ROUND(SAFE_DIVIDE(SUM(oi.sale_price - p.cost), SUM(oi.sale_price)) * 100, 1) AS margin_pct
+  FROM `bigquery-public-data.thelook_ecommerce.order_items` AS oi
+  JOIN `bigquery-public-data.thelook_ecommerce.products` AS p ON p.id = oi.product_id
+  WHERE oi.status NOT IN ('Cancelled', 'Returned')
+    AND p.brand IN ("Levi's", 'Calvin Klein')
+    AND DATE(oi.created_at) >= DATE_SUB(CURRENT_DATE(), INTERVAL 12 MONTH)
+  GROUP BY p.brand
+
+report: |
+  Over the last 12 months Calvin Klein made 2.3x the revenue of Levi's, but almost all of
+  that is range size: it sells far more items. Per item the two are close ($61 vs $58), and
+  Levi's has the better margin (52% vs 49%).
+
+  **Actions:** Levi's isn't underperforming per item. If it should grow, widen the range
+  rather than change prices.
