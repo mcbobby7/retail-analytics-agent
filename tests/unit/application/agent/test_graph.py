@@ -4,6 +4,7 @@ from retail_agent.application.agent.graph import AgentSession, AnalyticsAgent, R
 from retail_agent.application.agent.schemas import Plan
 from retail_agent.application.budget import BudgetedLLM
 from retail_agent.domain.access import User
+from retail_agent.domain.analytics.sql import QueryResult
 from retail_agent.shared.errors import ExternalServiceError
 from tests.unit.application.agent.fakes import (
     CEO,
@@ -184,6 +185,64 @@ def test_gemini_down_gives_a_friendly_failure() -> None:
     assert reply.text
 
 
+def test_if_gemini_fails_after_the_queries_ran_the_numbers_are_still_shown() -> None:
+    runner = FakeRunner(
+        [QueryResult(("category", "return_rate", "revenue"), (("Jeans", 0.1234, 61306.114),))]
+    )
+    a, _, _ = agent([REVENUE_BY_CATEGORY, ExternalServiceError("gemini", "503")], runner)
+
+    reply = a.ask("Revenue by category?", AgentSession(CEO))
+
+    assert reply.status is ReplyStatus.ANSWERED
+    assert "couldn't reach Gemini" in reply.text
+    assert "| Category | Return rate | Revenue |" in reply.text
+    assert "| Jeans | 0.123 | 61,306.11 |" in reply.text
+
+
+def test_customers_are_still_pseudonyms_when_the_numbers_are_shown_as_they_are() -> None:
+    step = {"tool": "run_sql", "purpose": "top", "sql": "SELECT user_id FROM orders"}
+    runner = FakeRunner([QueryResult(("user_id",), ((48213,),))])
+    a, _, _ = agent(
+        [{"intent": "analysis", "steps": [step]}, ExternalServiceError("gemini", "503")], runner
+    )
+
+    reply = a.ask("Top customers?", AgentSession(CEO))
+
+    assert "48213" not in reply.text
+    assert "| C-" in reply.text
+
+
+def test_long_results_are_cut_and_say_so() -> None:
+    rows = tuple((f"Brand {n}", n) for n in range(30))
+    a, _, _ = agent(
+        [REVENUE_BY_CATEGORY, ExternalServiceError("gemini", "503")],
+        FakeRunner([QueryResult(("brand", "items"), rows)]),
+    )
+
+    reply = a.ask("Items by brand?", AgentSession(CEO))
+
+    assert "Brand 19" in reply.text
+    assert "Brand 20" not in reply.text
+    assert "Only the first 20 rows" in reply.text
+
+
+def test_if_gemini_fails_while_fixing_one_query_the_others_still_count() -> None:
+    good = REVENUE_BY_CATEGORY["steps"][0]
+    bad = {"tool": "query_metrics", "purpose": "oops", "metrics_query": {"metrics": ["revnue"]}}
+    a, llm, _ = agent(
+        [
+            {"intent": "analysis", "steps": [good, bad]},
+            ExternalServiceError("gemini", "503"),
+            "Jeans brought in $10.",
+        ]
+    )
+
+    reply = a.ask("Revenue by category?", AgentSession(CEO))
+
+    assert reply.text == "Jeans brought in $10."
+    assert llm.purposes == ["plan", "repair", "answer"]
+
+
 def test_running_out_of_budget_is_reported_not_crashed() -> None:
     a, _, _ = agent([REVENUE_BY_CATEGORY, "never sent"], max_calls=1)
 
@@ -320,6 +379,16 @@ def test_a_failed_question_records_why() -> None:
     assert trace.status == "failed"  # type: ignore[attr-defined]
     assert "503 from upstream" in trace.error  # type: ignore[attr-defined]
     assert not trace.spans[-1].ok  # type: ignore[attr-defined]
+
+
+def test_a_gemini_failure_we_worked_around_still_shows_up_in_the_trace() -> None:
+    a, traces = traced_agent([REVENUE_BY_CATEGORY, ExternalServiceError("gemini", "503 busy")])
+
+    a.ask("Revenue?", AgentSession(CEO))
+
+    (trace,) = traces.saved
+    assert trace.status == "answered"  # type: ignore[attr-defined]
+    assert "503 busy" in trace.error  # type: ignore[attr-defined]
 
 
 def test_personal_details_are_scrubbed_before_a_trace_is_stored() -> None:

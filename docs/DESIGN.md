@@ -262,6 +262,7 @@ failure never costs more than the budget allows.
 |---|---|
 | Gemini rate limit (429) | Retry with backoff and jitter, honouring `retry_after`. Then the fallback model. |
 | Gemini down or timing out | A call gets 20 seconds. Quick failures are retried, but after about 8 seconds we stop and use the fallback model. A circuit breaker skips a model that keeps failing, for longer each time it's still down. |
+| Gemini fails after the queries ran | The results are shown as plain tables, with a note to ask again for the full answer. |
 | Model reply in the wrong shape | JSON mode with a schema makes this rare. If it happens, the question stops with a friendly "couldn't work that out, try rephrasing" rather than guessing. |
 | Unknown metric, bad SQL, failed validation | The error is written for the model ("no metric called 'revnue', did you mean revenue?") and it gets one repair call. At most two repairs per question. |
 | Query returns nothing | One repair call to check filters and dates. The model can also say "empty is correct" and the answer says so plainly. |

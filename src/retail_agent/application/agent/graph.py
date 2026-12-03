@@ -25,6 +25,9 @@ a call left for the answer afterwards, so the call budget is never blown by
 retries. The repair can also say "the empty result is genuinely correct",
 in which case we keep it and move on.
 
+If Gemini fails once there are results, we show them as plain tables rather
+than throwing them away.
+
 Each node is a plain method that takes the state and returns the fields it
 changed, so the logic is easy to unit test and the graph only handles flow.
 """
@@ -43,6 +46,7 @@ from langgraph.graph.state import CompiledStateGraph
 from retail_agent.application.agent import prompts
 from retail_agent.application.agent.guard import GuardVerdict, InputGuard
 from retail_agent.application.agent.memory import ConversationMemory, Turn
+from retail_agent.application.agent.plain_answer import plain_answer
 from retail_agent.application.agent.schemas import MAX_STEPS, Plan, QueryStep, Repair
 from retail_agent.application.agent.scrubber import OutputScrubber
 from retail_agent.application.agent.tools import AnalyticsTools, ToolOutcome, ToolStatus
@@ -62,7 +66,7 @@ from retail_agent.domain.access import User, UserId
 from retail_agent.domain.knowledge import ScoredTrio
 from retail_agent.domain.privacy import PseudonymVault
 from retail_agent.domain.reports import ConversationId
-from retail_agent.shared.errors import AgentError
+from retail_agent.shared.errors import AgentError, ExternalServiceError
 from retail_agent.shared.ids import new_id
 from retail_agent.shared.tracing import trace_scope
 
@@ -395,7 +399,14 @@ class AnalyticsAgent:
             response_schema=Repair,
             purpose="repair",
         )
-        repair = self._llm.generate(request).parse(Repair)
+        try:
+            repair = self._llm.generate(request).parse(Repair)
+        except ExternalServiceError as error:
+            if not any(o.ok for o in outcomes):
+                raise
+            # Other steps worked, so carry on with what we have.
+            self._note_llm_failure("repair", error)
+            return {"repairs": MAX_REPAIRS}
         repairs = state.get("repairs", 0) + 1
         logger.info(
             "repaired step %d", index, extra={"give_up": repair.give_up, "problem": problem}
@@ -428,10 +439,22 @@ class AnalyticsAgent:
             temperature=0.2,
             purpose="answer",
         )
-        text = self._llm.generate(request).text.strip()
+        try:
+            text = self._llm.generate(request).text.strip()
+        except ExternalServiceError as error:
+            self._note_llm_failure("answer", error)
+            text = plain_answer(state["steps"], state["outcomes"])
         return {"answer": text, "status": ReplyStatus.ANSWERED}
 
     # --- Helpers ---
+
+    @staticmethod
+    def _note_llm_failure(purpose: str, error: AgentError) -> None:
+        """The person still gets an answer, but it should show up in /trace and /stats."""
+        logger.warning("%s call failed, using the results as they are: %s", purpose, error.detail)
+        trace = _active_trace()
+        if trace is not None:
+            trace.error = f"{type(error).__name__}: {error.detail or error}"
 
     def _preferences_for(self, user_id: UserId) -> str:
         if self._preferences is None:
