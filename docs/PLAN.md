@@ -180,7 +180,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(observability): add structured JSON logging with trace_id`
 - [x] `feat(observability): record spans for LLM calls, SQL, tokens, latency and cost`
 - [x] `feat(observability): aggregate agent metrics`
-- [ ] `feat(cli): add /trace and /stats commands`
+- [x] `feat(cli): add /trace and /stats commands`
 
 ### M8: Hybrid intelligence and personalization
 - [ ] `docs: define Golden Bucket trio format, update process and query-time retrieval`
