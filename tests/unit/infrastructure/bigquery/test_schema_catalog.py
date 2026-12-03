@@ -58,7 +58,7 @@ def test_sensitive_columns_are_labelled_for_the_model(tmp_path: Path) -> None:
     assert users.columns[1].sensitivity is Sensitivity.AGGREGATE_ONLY
     text = c.describe()
     assert "id INTEGER [customer id, shown as a pseudonym]" in text
-    assert "country STRING [group totals only] - Where they live" in text
+    assert "country STRING [not in run_sql, use query_metrics] - Where they live" in text
     assert "email" not in text
 
 

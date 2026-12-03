@@ -68,6 +68,13 @@ def _branches(query: exp.Expr) -> list[exp.Select]:
     return [query] if isinstance(query, exp.Select) else []
 
 
+def _is_plain_series(node: exp.Expr) -> bool:
+    """A generated list of numbers or dates, like the last 12 months, with no data in it."""
+    return isinstance(node, exp.GenerateSeries | exp.GenerateDateArray) and not any(
+        node.find_all(exp.Column, exp.Query)
+    )
+
+
 def _value(projection: exp.Expr) -> exp.Expr:
     return projection.this if isinstance(projection, exp.Alias) else projection
 
@@ -165,8 +172,14 @@ class FallbackSqlValidator:
         """The id checks go by name, so a name has to mean one thing in the whole query."""
         if any(tree.find_all(exp.Pivot)):
             raise _reject("PIVOT and UNPIVOT aren't allowed.", "Use CASE or IF instead.")
-        if any(tree.find_all(exp.Unnest, exp.Struct)):
-            raise _reject("UNNEST and STRUCT aren't allowed.", "None of the tables need them.")
+        if any(tree.find_all(exp.Struct)):
+            raise _reject("STRUCT isn't allowed.", "Select the columns on their own.")
+        for unnest in tree.find_all(exp.Unnest):
+            if not all(_is_plain_series(e) for e in unnest.expressions):
+                raise _reject(
+                    "UNNEST only works with GENERATE_ARRAY or GENERATE_DATE_ARRAY.",
+                    "Use SELECT ... UNION ALL SELECT ... to list other values.",
+                )
         if scope.cte_names & self._tables:
             raise _reject("A CTE can't be called the same as a table.", "Give it a different name.")
 
@@ -287,13 +300,25 @@ class FallbackSqlValidator:
             ):
                 raise _reject(
                     "Customer ids can only be returned as they are or counted.",
-                    "You can also group by them or match them to another customer id column.",
+                    "You can also group by them or match them to another customer id column. "
+                    "Put the table's name in front, like users.id.",
                 )
 
     def _check_id_columns_hold_only_ids(
         self, tree: exp.Expr, scope: _Scope, id_names: set[str]
     ) -> None:
         """Stops a made-up "user_id" from being joined to real ones to find out what they are."""
+        reserved = id_names | {column for _, column in self._customer_id_refs}
+        for unnest in tree.find_all(exp.Unnest):
+            names = {i.name.lower() for i in unnest.find_all(exp.Identifier)}
+            if names & reserved:
+                raise _reject("A generated list can't be named like an id.", "Rename it.")
+        for join in tree.find_all(exp.Join):
+            for shared in join.args.get("using") or []:
+                # Every real user_id column is a customer id. Other names could match an
+                # id to something readable, like USING (id) on products and users.
+                if shared.name.lower() in reserved - {CUSTOMER_ID}:
+                    raise _reject(f"USING ({shared.name}) isn't allowed.", "Use ON instead.")
         for query in tree.find_all(exp.Select, exp.SetOperation):
             id_positions = self._id_positions(query, scope, id_names)
             for select in _branches(query):
@@ -312,7 +337,10 @@ class FallbackSqlValidator:
 
         def is_id(node: exp.Expr | None) -> bool:
             node = node.unnest() if node is not None else None
-            return isinstance(node, exp.Column) and self._is_customer_id(node, scope, id_names)
+            if not isinstance(node, exp.Column) or not self._is_customer_id(node, scope, id_names):
+                return False
+            # A bare `id` might be anything, so it doesn't count as a match for a real one.
+            return bool(node.table) or node.name.lower() in id_names
 
         node: exp.Expr = column
         while isinstance(node.parent, exp.Paren):

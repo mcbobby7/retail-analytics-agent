@@ -2,48 +2,57 @@ id: trio_churn_last_month
 question: Why did our churn rate spike last month?
 tags: [churn, retention, customers, repeat purchase, monthly]
 author: analytics-team
-created_at: 2026-09-08
+created_at: 2026-12-03
 status: approved
 
 interpretation: >-
   There's no subscription, so churn has to be defined from behaviour. We use: a customer
   who bought in the 90 days before the month started and didn't buy during the month.
-  Always state the definition in the answer. To explain a spike, split churned customers
-  by traffic source and by the category of their last purchase, and compare to the month
-  before.
+  Always state the definition in the answer. Check whether churn really went up by
+  comparing with the month before, then split it by the category of each customer's last
+  purchase to see where the change came from. Most people don't buy clothes every month,
+  so a rate around 90% is normal.
 
 sql: |
-  WITH active_before AS (
-    SELECT DISTINCT user_id
-    FROM `bigquery-public-data.thelook_ecommerce.orders`
-    WHERE DATE(created_at) >= DATE_SUB(DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH), INTERVAL 90 DAY)
-      AND DATE(created_at) < DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH)
+  WITH months AS (
+    SELECT DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH) AS month_start, 'last_month' AS period
+    UNION ALL
+    SELECT DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 2 MONTH), MONTH), 'month_before'
   ),
-  active_last_month AS (
-    SELECT DISTINCT user_id
-    FROM `bigquery-public-data.thelook_ecommerce.orders`
-    WHERE DATE(created_at) >= DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH)
-      AND DATE(created_at) < DATE_TRUNC(CURRENT_DATE(), MONTH)
+  bought_before AS (
+    SELECT m.period, oi.user_id, p.category,
+      ROW_NUMBER() OVER (PARTITION BY m.period, oi.user_id ORDER BY oi.created_at DESC) AS recency
+    FROM months AS m
+    JOIN order_items AS oi
+      ON DATE(oi.created_at) >= DATE_SUB(m.month_start, INTERVAL 90 DAY)
+      AND DATE(oi.created_at) < m.month_start
+    JOIN products AS p ON p.id = oi.product_id
+  ),
+  bought_during AS (
+    SELECT DISTINCT m.period, oi.user_id
+    FROM months AS m
+    JOIN order_items AS oi
+      ON DATE_TRUNC(DATE(oi.created_at), MONTH) = m.month_start
   )
   SELECT
-    u.traffic_source,
-    COUNT(*) AS active_before,
-    COUNTIF(l.user_id IS NULL) AS churned,
-    ROUND(SAFE_DIVIDE(COUNTIF(l.user_id IS NULL), COUNT(*)) * 100, 1) AS churn_pct
-  FROM active_before AS b
-  JOIN `bigquery-public-data.thelook_ecommerce.users` AS u ON u.id = b.user_id
-  LEFT JOIN active_last_month AS l ON l.user_id = b.user_id
-  GROUP BY u.traffic_source
-  HAVING COUNT(*) >= 5
-  ORDER BY churned DESC
+    IFNULL(b.category, 'All categories') AS last_category_bought,
+    COUNTIF(b.period = 'last_month') AS customers_last_month,
+    ROUND(100 * SAFE_DIVIDE(COUNTIF(b.period = 'last_month' AND d.user_id IS NULL),
+      COUNTIF(b.period = 'last_month')), 1) AS churn_pct_last_month,
+    ROUND(100 * SAFE_DIVIDE(COUNTIF(b.period = 'month_before' AND d.user_id IS NULL),
+      COUNTIF(b.period = 'month_before')), 1) AS churn_pct_month_before
+  FROM bought_before AS b
+  LEFT JOIN bought_during AS d ON d.user_id = b.user_id AND d.period = b.period
+  WHERE b.recency = 1
+  GROUP BY ROLLUP(b.category)
+  ORDER BY customers_last_month DESC
 
 report: |
-  Churn (bought in the previous 90 days, nothing last month) went from 71% to 76%. Almost
-  all of the rise is customers who came in through Facebook: their churn jumped from 70%
-  to 84%, while Search and Organic held steady.
+  Churn didn't spike last month. It went down slightly, from 91.6% to 90.2% (customers who
+  bought in the previous 90 days and didn't buy during the month).
 
-  That matches the end of the summer Facebook campaign: those customers came for the
-  promotion and didn't return.
+  The drop was broad. Swim improved the most among the big categories, from 92.6% to
+  89.3%. Jeans was the exception, up a little from 90.9% to 91.1%.
 
-  **Actions:** don't judge campaigns on first orders alone. Track 90-day repeat rate per
-  campaign, and follow up promo customers with a second-order offer.
+  **Actions:** nothing urgent. Keep an eye on Jeans, and follow up recent buyers with a
+  second-order offer, since nine in ten don't come back the next month.

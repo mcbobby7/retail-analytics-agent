@@ -7,6 +7,8 @@ import pytest
 
 from retail_agent.domain.access import User
 from retail_agent.domain.analytics import OutputColumn, QueryParameter, SqlQuery
+from retail_agent.domain.knowledge import Trio
+from retail_agent.infrastructure.knowledge.trio_files import load_trios
 from retail_agent.infrastructure.privacy.policy_loader import load_privacy_policy
 from retail_agent.infrastructure.sql.validator import FallbackSqlValidator
 from retail_agent.shared.errors import PrivacyViolationError, QueryRejectedError
@@ -224,6 +226,12 @@ def test_counting_ids_and_using_them_in_windows_is_fine() -> None:
         "SELECT g.n FROM (SELECT user_id AS x, 1 AS n FROM orders UNION ALL "
         "SELECT order_id, order_id FROM orders) g JOIN orders o ON o.user_id = g.x",
         "SELECT g.n FROM UNNEST([STRUCT(1 AS user_id, 1 AS n)]) g JOIN orders o USING (user_id)",
+        "SELECT n FROM (SELECT ROW_NUMBER() OVER () AS id, ROW_NUMBER() OVER () AS n FROM orders) "
+        "JOIN orders o ON id = o.user_id WHERE EXISTS (SELECT 1 FROM users)",
+        "SELECT p.id AS pid FROM products p JOIN users u USING (id)",
+        "SELECT n FROM UNNEST(GENERATE_ARRAY(1, 9)) AS n WITH OFFSET AS user_id "
+        "JOIN orders o USING (user_id)",
+        "SELECT n FROM orders o, UNNEST(GENERATE_ARRAY(o.user_id, o.user_id)) AS n",
         # Hidden behind another column in a union.
         "SELECT 0 AS x FROM orders UNION ALL SELECT user_id FROM orders",
         "SELECT x FROM (SELECT 0 AS x UNION ALL SELECT user_id FROM orders)",
@@ -257,6 +265,11 @@ def test_ids_stay_flagged_through_a_union() -> None:
         "GROUP BY user_id ORDER BY n DESC, user_id LIMIT 5",
         "WITH spend AS (SELECT user_id, SUM(sale_price) AS spend FROM order_items GROUP BY 1) "
         "SELECT AVG(spend.spend) AS average FROM spend",
+        # Listing the last 12 months, so quiet ones still show up.
+        "WITH months AS (SELECT DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL n MONTH), MONTH) "
+        "AS month FROM UNNEST(GENERATE_ARRAY(1, 12)) AS n) "
+        "SELECT m.month, COUNT(DISTINCT o.user_id) AS customers FROM months m "
+        "LEFT JOIN orders o ON DATE_TRUNC(DATE(o.created_at), MONTH) = m.month GROUP BY m.month",
         "SELECT COUNT(*) AS n FROM users u WHERE EXISTS "
         "(SELECT 1 FROM orders o WHERE o.user_id = u.id)",
     ],
@@ -329,3 +342,23 @@ def test_customers_are_scoped_through_their_purchases() -> None:
 
     assert "EXISTS" in query.sql
     assert "_oi.user_id = _u.id" in query.sql
+
+
+# --- The Golden Bucket ---
+
+# These break results down by demographics, which query_metrics answers directly.
+ANSWERED_BY_QUERY_METRICS = {"trio_state_spend_comparison", "trio_traffic_source_order_value"}
+
+
+@pytest.mark.parametrize(
+    "trio",
+    [
+        t
+        for t in load_trios(CONFIG.parent / "golden" / "trios")
+        if t.id not in ANSWERED_BY_QUERY_METRICS
+    ],
+    ids=lambda t: t.id,
+)
+def test_the_model_is_never_taught_sql_it_is_not_allowed_to_run(trio: Trio) -> None:
+    # It copies the examples closely, so a forbidden one means a failed answer.
+    check(trio.sql, SAM)

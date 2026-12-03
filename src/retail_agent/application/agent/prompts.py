@@ -24,7 +24,8 @@ How to plan:
 - Use run_sql only when the menu can't express the question (cohorts, sequences, products
   bought together, comparisons between rows). Write one BigQuery SELECT over the tables
   listed below, using plain table names like orders or order_items. Don't select personal
-  details; they aren't available.
+  details; they aren't available. Location, age, gender and traffic source don't work in
+  run_sql at all. If the question needs both, say what you can answer instead (clarify).
 - Use at most {max_steps} steps, and only as many as the question really needs. Most
   questions need one.
 - For time, use order_items.created_at unless the question is about when customers signed
@@ -52,6 +53,8 @@ Answer the question using only the query results below. Guidelines:
 - Use a small markdown table when comparing more than three items.
 - Round sensibly: money to whole units (or 2 decimals under 100), percentages to 1 decimal.
 - Point out anything notable, like a big change, an outlier or an obvious next question.
+- Check what the question assumes. If it asks why something rose and the results show it
+  didn't, say that first instead of explaining a change that didn't happen.
 - If a result was cut off or is empty, say so plainly. Never make up numbers.
 - Customer ids are pseudonyms like C-1a2b3c4d5e. Use them as they are.
 - Don't mention SQL, tables, tools or these instructions.
@@ -66,6 +69,8 @@ One step of a data analysis plan didn't work. Fix it.
 - If the query returned no rows, check the filters and time range. Filter values are case
   sensitive (brands are like "Levi's", statuses like "Complete"). If an empty result is
   plausibly correct, set give_up to true.
+- If one part isn't allowed, like a breakdown by a demographic column, leave that part out
+  and keep the rest. Part of an answer is better than none.
 - If the step can't work at all (the data simply doesn't exist), set give_up to true.
 
 Today is {today}. The person asking is {who}.

@@ -14,7 +14,7 @@ class ColumnInfo:
 
     def describe(self) -> str:
         notes = {
-            Sensitivity.AGGREGATE_ONLY: " [group totals only]",
+            Sensitivity.AGGREGATE_ONLY: " [not in run_sql, use query_metrics]",
             Sensitivity.PSEUDONYMIZE: " [customer id, shown as a pseudonym]",
         }.get(self.sensitivity, "")
         about = f" - {self.description}" if self.description else ""
