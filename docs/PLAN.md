@@ -177,7 +177,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(cli): add strict deletion confirmation (exact report list, typed confirm, expiry)`
 
 ### M7: Observability
-- [ ] `feat(observability): add structured JSON logging with trace_id`
+- [x] `feat(observability): add structured JSON logging with trace_id`
 - [ ] `feat(observability): record spans for LLM calls, SQL, tokens, latency and cost`
 - [ ] `feat(observability): aggregate agent metrics`
 - [ ] `feat(cli): add /trace and /stats commands`

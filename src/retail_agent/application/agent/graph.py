@@ -52,6 +52,7 @@ from retail_agent.domain.privacy import PseudonymVault
 from retail_agent.domain.reports import ConversationId
 from retail_agent.shared.errors import AgentError
 from retail_agent.shared.ids import new_id
+from retail_agent.shared.tracing import trace_scope
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,8 @@ class AgentReply:
     plan: Plan | None = None
     # Anything the output scrubber had to hide. Should always be empty.
     redactions: tuple[str, ...] = ()
+    # Ties this reply to its log lines and trace.
+    trace_id: str | None = None
 
     @property
     def sql(self) -> list[str]:
@@ -187,13 +190,28 @@ class AnalyticsAgent:
     # --- Entry point ---
 
     def ask(self, question: str, session: AgentSession) -> AgentReply:
+        with trace_scope() as trace_id:
+            logger.info("question received", extra={"user": session.user.id})
+            reply = self._ask(question, session, trace_id)
+            logger.info(
+                "question finished",
+                extra={
+                    "status": reply.status.value,
+                    "llm_calls": reply.usage.used if reply.usage else 0,
+                },
+            )
+            return reply
+
+    def _ask(self, question: str, session: AgentSession, trace_id: str) -> AgentReply:
         usage = self._llm.start_question()
         try:
             # invoke() is typed as returning a plain dict; it's our state shape.
             state = cast(AgentState, self._graph.invoke({"question": question, "session": session}))
         except AgentError as error:
             logger.warning("question failed: %s", error.detail or error)
-            return AgentReply(error.user_message, ReplyStatus.FAILED, usage=usage)
+            return AgentReply(
+                error.user_message, ReplyStatus.FAILED, usage=usage, trace_id=trace_id
+            )
 
         # Every reply goes through the scrubber, whichever path produced it.
         scrubbed = self._scrubber.scrub(state.get("answer", ""))
@@ -207,6 +225,7 @@ class AnalyticsAgent:
             guard=state.get("verdict"),
             plan=state.get("plan"),
             redactions=scrubbed.redactions,
+            trace_id=trace_id,
         )
         if reply.status.value in _REMEMBERED:
             steps = state.get("steps") or (reply.plan.steps if reply.plan else [])

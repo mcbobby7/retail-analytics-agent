@@ -79,7 +79,7 @@ def test_a_startup_bug_is_logged_and_apologised_for(monkeypatch: pytest.MonkeyPa
 
     assert code == 2
     assert "went wrong on my side" in out.export_text()
-    assert "KeyError" in Path("logs/agent.log").read_text()
+    assert "KeyError" in Path("logs/agent.jsonl").read_text()
 
 
 class ExplodingAgent:
@@ -111,4 +111,25 @@ def test_a_bug_while_answering_doesnt_end_the_chat() -> None:
     assert BUG_MESSAGE.split(".")[0] in text
     assert "Fine now." in text
     assert agent.calls == 2
-    assert "bug in the agent" in Path("logs/agent.log").read_text()
+    assert "bug in the agent" in Path("logs/agent.jsonl").read_text()
+
+
+def test_log_lines_are_json_and_tagged_with_the_trace_id() -> None:
+    import json
+
+    setup_logging("INFO")
+    lines = iter(["first"])
+    out = console()
+
+    def read(_: str) -> str:
+        try:
+            return next(lines)
+        except StopIteration:
+            raise EOFError from None
+
+    ChatLoop(ExplodingAgent(), AgentSession(User.ceo("ceo", "Jordan")), out, read=read).run()
+
+    entries = [json.loads(x) for x in Path("logs/agent.jsonl").read_text().splitlines()]
+    crash = next(e for e in entries if "bug in the agent" in e.get("error", ""))
+    assert crash["trace_id"].startswith("trc_")
+    assert crash["trace_id"] in out.export_text()

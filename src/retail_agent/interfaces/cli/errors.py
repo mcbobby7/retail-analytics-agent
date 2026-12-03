@@ -13,11 +13,12 @@ from pydantic import ValidationError
 from rich.console import Console
 from rich.panel import Panel
 
+from retail_agent.infrastructure.observability.json_logging import JsonFormatter, TraceIdFilter
 from retail_agent.shared.errors import AgentError, ConfigurationError
 
 logger = logging.getLogger("retail_agent")
 
-LOG_FILE = Path("logs") / "agent.log"
+LOG_FILE = Path("logs") / "agent.jsonl"
 BUG_MESSAGE = (
     "Something went wrong on my side and I couldn't finish that. It's been logged. "
     "You can try again, or ask it a different way."
@@ -27,10 +28,14 @@ _QUIET = ("httpx", "httpcore", "google", "urllib3", "langgraph")
 
 
 def setup_logging(level: str, *, log_file: Path = LOG_FILE, debug: bool = False) -> None:
-    """Logs go to a file, so they never get mixed into the chat."""
+    """Logs go to a file as JSON lines, so they never get mixed into the chat.
+
+    Find everything about one question with ``grep trc_... logs/agent.jsonl``.
+    """
     log_file.parent.mkdir(parents=True, exist_ok=True)
     handler = logging.FileHandler(log_file, encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handler.setFormatter(JsonFormatter())
+    handler.addFilter(TraceIdFilter())
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel("DEBUG" if debug else level)

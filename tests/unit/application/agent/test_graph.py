@@ -225,3 +225,31 @@ def test_clean_answers_have_no_redactions() -> None:
     a, _, _ = agent([REVENUE_BY_CATEGORY, "Jeans made $10."])
 
     assert a.ask("Revenue by category?", AgentSession(CEO)).redactions == ()
+
+
+# --- Tracing ---
+
+
+def test_every_reply_carries_a_trace_id() -> None:
+    a, _, _ = agent([REVENUE_BY_CATEGORY, "ok"])
+
+    reply = a.ask("Revenue by category?", AgentSession(CEO))
+
+    assert reply.trace_id is not None and reply.trace_id.startswith("trc_")
+
+
+def test_failed_replies_carry_a_trace_id_too() -> None:
+    a, _, _ = agent([ExternalServiceError("gemini", "503")])
+
+    assert a.ask("Revenue?", AgentSession(CEO)).trace_id
+
+
+def test_the_agent_joins_a_trace_the_caller_already_opened() -> None:
+    from retail_agent.shared.tracing import trace_scope
+
+    a, _, _ = agent([REVENUE_BY_CATEGORY, "ok"])
+
+    with trace_scope("trc_fromthechat0"):
+        reply = a.ask("Revenue by category?", AgentSession(CEO))
+
+    assert reply.trace_id == "trc_fromthechat0"

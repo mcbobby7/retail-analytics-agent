@@ -17,6 +17,7 @@ from rich.syntax import Syntax
 from retail_agent.application.agent.graph import AgentReply, AgentSession, ReplyStatus
 from retail_agent.interfaces.cli.errors import BUG_MESSAGE
 from retail_agent.interfaces.cli.login import describe_access
+from retail_agent.shared.tracing import trace_scope
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,8 @@ def footer(reply: AgentReply) -> str:
         parts.append(f"{_gigabytes(scanned)} scanned")
     if any(o.result is not None and o.result.truncated for o in reply.outcomes):
         parts.append("result cut at the row limit")
+    if reply.trace_id:
+        parts.append(f"trace {reply.trace_id}")
     return " · ".join(parts)
 
 
@@ -121,23 +124,31 @@ class ChatLoop:
         return self.console.input(prompt)
 
     def _intercepted(self, line: str) -> bool:
-        for interceptor in self.interceptors:
-            try:
-                if interceptor(line):
+        with trace_scope():
+            for interceptor in self.interceptors:
+                try:
+                    if interceptor(line):
+                        return True
+                except Exception:
+                    logger.exception("handling %r failed", line)
+                    self.console.print(f"[red]{BUG_MESSAGE}[/]")
                     return True
-            except Exception:
-                logger.exception("handling %r failed", line)
-                self.console.print(f"[red]{BUG_MESSAGE}[/]")
-                return True
-        return False
+            return False
 
     def ask(self, question: str) -> AgentReply:
+        # Opened here rather than in the agent so a crash below still logs with the id.
+        with trace_scope() as trace_id:
+            return self._ask(question, trace_id)
+
+    def _ask(self, question: str, trace_id: str) -> AgentReply:
         try:
             with self.console.status("Looking into it...", spinner="dots"):
                 reply = self.agent.ask(question, self.session)
         except KeyboardInterrupt:
             reply = AgentReply(
-                "Stopped. Ask something else whenever you're ready.", ReplyStatus.FAILED
+                "Stopped. Ask something else whenever you're ready.",
+                ReplyStatus.FAILED,
+                trace_id=trace_id,
             )
         except Exception:
             # A bug, since the agent turns expected failures into replies itself.
@@ -145,7 +156,7 @@ class ChatLoop:
             logger.exception("unexpected error answering %r", question)
             if self.debug:
                 self.console.print_exception()
-            reply = AgentReply(BUG_MESSAGE, ReplyStatus.FAILED)
+            reply = AgentReply(BUG_MESSAGE, ReplyStatus.FAILED, trace_id=trace_id)
         self.last_reply = reply
         self.last_question = question
         self.show(reply)
