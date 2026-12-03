@@ -194,7 +194,7 @@ Checkboxes are ticked as work lands.
 ### M9: Quality
 - [x] `test(evals): add evaluation question set including adversarial cases`
 - [x] `feat(evals): add eval runner with LLM-as-judge scoring`
-- [ ] `test(e2e): add scripted CLI conversation tests`
+- [x] `test(e2e): add scripted CLI conversation tests`
 
 ### M10: Documentation and release
 - [ ] `docs: add high-level design with Mermaid architecture diagram`
