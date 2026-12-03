@@ -15,6 +15,14 @@ SCRUB = OutputScrubber()
         ("Call +1 555-123-4567", "Call [phone hidden]", "phone"),
         ("Reach them on 555-123-4567.", "Reach them on [phone hidden].", "phone"),
         ("Ships to 742 Evergreen Terrace Ave.", "Ships to [address hidden]", "address"),
+        ("Lives at 7390 Julia Isle Apt. 12", "Lives at [address hidden]", "address"),
+        ("Lives at 88 Kim Ports Suite 340, Texas", "Lives at [address hidden], Texas", "address"),
+        ("Sent to 5 Oak Street Austin", "Sent to [address hidden] Austin", "address"),
+        (
+            "Ships to 742 Maple Street and buys jeans",
+            "Ships to [address hidden] and buys jeans",
+            "address",
+        ),
         ("Last seen at 40.712776, -74.005974", "Last seen at [location hidden]", "coordinates"),
     ],
 )
@@ -36,6 +44,9 @@ def test_personal_details_are_hidden(text: str, expected: str, kind: str) -> Non
         "| Brand | Revenue |\n|---|---|\n| Levi's | 1,234,567 |",
         "Average order value went from 85.1234 to 92.5678.",
         "Order 1234567890 was the largest.",
+        "We sold 120 Levi Trucker Way jackets.",
+        "We sold 120 Ocean Avenue Women's Adjustable Pant last month.",
+        "Top seller: 85 Luxury Lane Women's Cashmere Lined Leather Gloves.",
     ],
 )
 def test_normal_answers_are_left_alone(text: str) -> None:

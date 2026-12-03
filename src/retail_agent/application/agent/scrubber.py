@@ -20,9 +20,22 @@ _PHONE = re.compile(
     # Not glued to other digits or decimals, but a full stop after it is fine.
     r"(?<![\w.])(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}(?!\w|\.\d)"
 )
+# "120 Ocean Avenue Women's Pants" is a sales figure, not somewhere people live. Only words
+# right after the street name count, so "742 Maple Street and buys jeans" is still hidden.
+_CLOTHING = (
+    r"(?:(?:wo)?men|juniors?|girls?|boys?|kids?|jackets?|jeans?|pants?|shorts|tops?|shirts?"
+    r"|t-shirts?|tees?|sweaters?|hoodies?|coats?|blazers?|dress(?:es)?|skirts?|bras?|socks?"
+    r"|suits?|bottoms?|tights|pantyhose|leggings?|gloves?|swimwear|items?|units?|products?"
+    r"|boardshorts?|pullovers?|scar(?:f|ves)|vests?|tanks?|sunglasses|wallets?|belts?|hats?|caps?"
+    r"|jocks?|briefs?|boxers?|trunks?|thongs?|pant(?:y|ies)|robes?|pajamas?|polos?|denim)"
+)
 _STREET = re.compile(
-    r"\b\d{1,5}\s+(?:[A-Z][a-z]+\s+){1,3}"
-    r"(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl)\b\.?"
+    r"(?<![\w-])\d{1,5}\s+"
+    r"(?:(?:[A-Z][\w'-]*\s+){1,4}(?:Apt|Apartment|Suite|Ste)\b\.?\s*#?\d+\b"
+    r"|(?:[A-Z][a-z]+\s+){1,3}(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl"
+    r"|Terrace|Parkway|Highway|Freeway|Turnpike|Expressway|Trafficway|Skyway"
+    r"|Stravenue|Overpass|Underpass|Bypass)\b\.?"
+    r"(?!\s+(?:[A-Z(][^\s.,|]*\s+){0,6}(?i:" + _CLOTHING + r")\b))"
 )
 _COORDINATES = re.compile(r"-?\b\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}\b")
 
