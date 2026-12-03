@@ -78,6 +78,17 @@ def _plain(value: object) -> CellValue:
 
 def connect_bigquery(settings: Settings) -> BigQueryRunner:
     """Create the provided client, turning missing credentials into a clear setup error."""
+    project = settings.google_cloud_project
+    if project and project.startswith("your-"):
+        # Left over from copying the example .env. BigQuery's own error for this
+        # ("ProjectId must be non-empty") doesn't point at the real problem.
+        raise ConfigurationError(
+            f"GOOGLE_CLOUD_PROJECT is still the placeholder {project!r}",
+            user_message=(
+                f"GOOGLE_CLOUD_PROJECT in .env is still the example value ({project}). "
+                "Put your own project ID there, or leave it empty to use the gcloud default."
+            ),
+        )
     try:
         return BigQueryRunner(
             project_id=settings.google_cloud_project, dataset_id=settings.bq_dataset

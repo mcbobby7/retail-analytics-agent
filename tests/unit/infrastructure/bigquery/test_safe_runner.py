@@ -11,8 +11,13 @@ from google.cloud import bigquery
 
 from retail_agent.domain.analytics import QueryParameter, SqlQuery
 from retail_agent.domain.analytics.sql import QueryResult
-from retail_agent.infrastructure.bigquery.safe_runner import SafeQueryRunner, describe_parameters
-from retail_agent.shared.errors import ExternalServiceError, QueryRejectedError
+from retail_agent.infrastructure.bigquery.safe_runner import (
+    SafeQueryRunner,
+    connect_bigquery,
+    describe_parameters,
+)
+from retail_agent.shared.errors import ConfigurationError, ExternalServiceError, QueryRejectedError
+from retail_agent.shared.settings import Settings
 
 GIB = 1024**3
 
@@ -237,3 +242,15 @@ def test_query_result_as_dicts() -> None:
 
     assert result.as_dicts() == [{"brand": "Levi's", "revenue": 10.0}]
     assert not result.is_empty
+
+
+def test_placeholder_project_id_is_a_setup_error_not_a_bigquery_one() -> None:
+    settings = Settings(
+        _env_file=None, gemini_api_key="k", google_cloud_project="your-gcp-project-id"
+    )
+
+    with pytest.raises(ConfigurationError) as caught:
+        connect_bigquery(settings)
+
+    assert "your-gcp-project-id" in caught.value.user_message
+    assert ".env" in caught.value.user_message

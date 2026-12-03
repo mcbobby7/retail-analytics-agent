@@ -12,6 +12,8 @@ import pytest
 
 from retail_agent.domain.access import User
 from retail_agent.domain.analytics import QuerySpec
+from retail_agent.domain.analytics.query import TimeWindow
+from retail_agent.domain.analytics.semantic import DimensionKind, TimeGrain
 from retail_agent.infrastructure.bigquery.bq_client import BigQueryRunner
 from retail_agent.infrastructure.bigquery.safe_runner import SafeQueryRunner
 from retail_agent.infrastructure.bigquery.schema_catalog import SchemaCatalog
@@ -33,8 +35,16 @@ MANAGER = User.manager("mgr", "Sam", ["Levi's", "Calvin Klein"])
 DATASET = "bigquery-public-data.thelook_ecommerce"
 COMPILER = SemanticCompiler(MODEL, PRIVACY, DATASET)
 
-# Each pairs a metric with a dimension that's allowed alongside it.
-SAFE_DIMENSIONS = sorted(name for name in MODEL.dimensions if name != "order_items.user_id")
+# Each pairs a metric with a dimension that's allowed alongside it. Dates are
+# grouped through the time window instead, so they're tested separately.
+SAFE_DIMENSIONS = sorted(
+    name
+    for name, dim in MODEL.dimensions.items()
+    if name != "order_items.user_id" and dim.kind is not DimensionKind.TIME
+)
+DATE_DIMENSIONS = sorted(
+    name for name, dim in MODEL.dimensions.items() if dim.kind is DimensionKind.TIME
+)
 
 
 @pytest.mark.parametrize("metric", sorted(MODEL.metrics))
@@ -50,6 +60,14 @@ def test_every_dimension_compiles_to_valid_bigquery_sql(
 ) -> None:
     spec = QuerySpec(metrics=("revenue",), dimensions=(dimension,))
     query = COMPILER.compile(spec, user=CEO, today=TODAY)
+
+    assert bq.estimate_bytes(query) > 0
+
+
+@pytest.mark.parametrize("dimension", DATE_DIMENSIONS)
+def test_every_date_dimension_groups_by_month(bq: SafeQueryRunner, dimension: str) -> None:
+    window = TimeWindow(dimension=dimension, grain=TimeGrain.MONTH)
+    query = COMPILER.compile(QuerySpec(metrics=("revenue",), time=window), user=CEO, today=TODAY)
 
     assert bq.estimate_bytes(query) > 0
 
