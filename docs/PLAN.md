@@ -199,7 +199,7 @@ Checkboxes are ticked as work lands.
 
 ### M10: Documentation and release
 - [x] `docs: add high-level design with Mermaid architecture diagram`
-- [ ] `docs: explain how each requirement is solved`
+- [x] `docs: explain how each requirement is solved`
 - [ ] `docs: add setup instructions with external credentials and example run`
 - [ ] `docs: add ADR-004 (framework choice and experience level)`
 - [ ] `chore: release v0.1.0`
