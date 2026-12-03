@@ -4,13 +4,16 @@
   ``/prefs reset`` puts everything back to the defaults.
 - ``/good`` and ``/bad`` rate the last answer, optionally with a reason
   ("/bad too long"). A reason that says something about style is applied
-  straight away.
+  straight away. A /good answer is also saved as a draft trio for the
+  analysts to review.
 - Saying "from now on, use bullet points" or "remember that I care about
   margin" anywhere in the chat updates your preferences without an LLM call.
 """
 
 from dataclasses import dataclass
 
+from retail_agent.application.agent.graph import AgentReply
+from retail_agent.application.knowledge.drafts import DraftTrios
 from retail_agent.application.personalization.cues import (
     parse_standing_request,
     trailing_question,
@@ -36,6 +39,7 @@ def describe(preferences: UserPreferences) -> str:
 class PreferenceCommands:
     loop: ChatLoop
     preferences: Preferences
+    drafts: DraftTrios | None = None
 
     def install(self) -> None:
         self.loop.add_command("/prefs", "how you like answers: /prefs [reset]", self.show)
@@ -70,6 +74,8 @@ class PreferenceCommands:
         before = self.preferences.for_user(user_id)
         after = self.preferences.feedback(user_id, reply.trace_id, rating, comment)
         thanks = "Thanks, glad that helped." if rating is Rating.GOOD else "Thanks for saying."
+        if self._put_forward(rating, reply):
+            thanks += " I've also put it forward as an example for the analysts to review."
         if after != before:
             thanks += " I'll keep that in mind for next time."
         elif rating is Rating.BAD and not comment:
@@ -77,6 +83,12 @@ class PreferenceCommands:
                 " If you tell me what was off (/bad too long, /bad wanted a table) I can adjust."
             )
         self.loop.console.print(f"[dim]{thanks}[/]")
+
+    def _put_forward(self, rating: Rating, reply: AgentReply) -> bool:
+        """Save a /good answer as a draft trio. True if one was saved."""
+        if rating is not Rating.GOOD or self.drafts is None:
+            return False
+        return self.drafts.from_reply(self.loop.last_question, reply) is not None
 
     def intercept(self, line: str) -> bool:
         request = parse_standing_request(line)

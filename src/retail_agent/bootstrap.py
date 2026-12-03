@@ -11,6 +11,7 @@ from pathlib import Path
 from retail_agent.application.agent.graph import AnalyticsAgent
 from retail_agent.application.agent.tools import AnalyticsTools
 from retail_agent.application.budget import BudgetedLLM
+from retail_agent.application.knowledge.drafts import DraftTrios
 from retail_agent.application.personalization.service import Preferences
 from retail_agent.application.ports import ReportRepository, TrioRetriever
 from retail_agent.application.reports.delete_reports import DeleteReports
@@ -19,7 +20,7 @@ from retail_agent.domain.analytics import SemanticModel
 from retail_agent.domain.privacy import PrivacyPolicy, Pseudonymizer, ResultMasker
 from retail_agent.infrastructure.bigquery.safe_runner import SafeQueryRunner, connect_bigquery
 from retail_agent.infrastructure.bigquery.schema_catalog import SchemaCatalog
-from retail_agent.infrastructure.knowledge.trio_files import load_trios
+from retail_agent.infrastructure.knowledge.trio_files import FolderDraftStore, load_trios
 from retail_agent.infrastructure.llm.gemini import GeminiClient
 from retail_agent.infrastructure.llm.resilience import NamedModel, ResilientLLM
 from retail_agent.infrastructure.persistence.preference_store import SqlitePreferenceStore
@@ -59,6 +60,7 @@ class App:
     reports: ReportRepository
     traces: SqliteTraceStore
     preferences: Preferences
+    drafts: DraftTrios
     save_report: SaveReport
     delete_reports: DeleteReports
 
@@ -133,6 +135,7 @@ def build_app(settings: Settings) -> App:
         reports=reports,
         traces=traces,
         preferences=preferences,
+        drafts=DraftTrios(FolderDraftStore(settings.golden_dir / "drafts")),
         save_report=SaveReport(llm=llm, repository=reports),
         delete_reports=DeleteReports(reports),
     )

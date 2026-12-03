@@ -109,3 +109,14 @@ def _str(dumper: yaml.SafeDumper, value: str) -> yaml.Node:
 
 
 _Dumper.add_representer(str, _str)
+
+
+class FolderDraftStore:
+    """Drafts as YAML files in golden/drafts, ready for an analyst to review in a PR."""
+
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
+
+    def add(self, trio: Trio) -> None:
+        self._folder.mkdir(parents=True, exist_ok=True)
+        (self._folder / f"{trio.id}.yaml").write_text(dump_trio(trio), encoding="utf-8")

@@ -94,3 +94,37 @@ def test_learned_habits_are_announced() -> None:
     text, _, _ = run(["revenue as a table"], RecordingAgent(reply))
 
     assert "You've asked for table format a few times now" in text
+
+
+def test_good_puts_the_answer_forward_as_a_draft() -> None:
+    from retail_agent.application.agent.tools import ToolOutcome, ToolStatus
+    from retail_agent.application.knowledge.drafts import DraftTrios
+    from retail_agent.domain.knowledge import Trio
+
+    saved: list[Trio] = []
+
+    class Store:
+        def add(self, trio: Trio) -> None:
+            saved.append(trio)
+
+    answer = AgentReply(
+        "Jeans did well.",
+        ReplyStatus.ANSWERED,
+        outcomes=(ToolOutcome("query_metrics", ToolStatus.OK, sql="SELECT 1"),),
+    )
+    feed = iter(["Revenue by category?", "/good"])
+    console = Console(record=True, width=120, force_terminal=False)
+
+    def read(_: str) -> str:
+        try:
+            return next(feed)
+        except StopIteration:
+            raise EOFError from None
+
+    loop = ChatLoop(RecordingAgent(answer), AgentSession(SAM), console, read=read)
+    prefs = Preferences(SqlitePreferenceStore(open_database(":memory:")))
+    PreferenceCommands(loop, prefs, DraftTrios(Store())).install()
+    loop.run()
+
+    assert "put it forward as an example" in console.export_text()
+    assert [t.question for t in saved] == ["Revenue by category?"]

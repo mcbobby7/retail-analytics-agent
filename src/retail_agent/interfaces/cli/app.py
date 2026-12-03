@@ -66,7 +66,7 @@ def main(
     loop = ChatLoop(app.agent, AgentSession(user), console, debug=args.debug)
     ReportCommands(loop, app.save_report, app.reports, app.delete_reports).install()
     ObservabilityCommands(loop, app.traces).install()
-    PreferenceCommands(loop, app.preferences).install()
+    PreferenceCommands(loop, app.preferences, app.drafts).install()
     loop.run()
     return 0
 

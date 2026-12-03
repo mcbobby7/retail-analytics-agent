@@ -188,7 +188,7 @@ Checkboxes are ticked as work lands.
 - [x] `feat(retrieval): add trio retriever (TF-IDF, optional embeddings)`
 - [x] `feat(agent): inject top-k similar trios into planning`
 - [x] `feat(personalization): persist preferences and learn them from feedback`
-- [ ] `feat(knowledge): save answers marked good as draft trios for review`
+- [x] `feat(knowledge): save answers marked good as draft trios for review`
 - [ ] `feat(personalization): hot-reload persona.yaml without restart`
 
 ### M9: Quality
