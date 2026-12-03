@@ -320,7 +320,7 @@ class AnalyticsAgent:
     # --- Nodes ---
 
     def guard_node(self, state: AgentState) -> AgentState:
-        verdict = self._guard.check(state["question"])
+        verdict = self._guard.check(state["question"], state["session"].user)
         if verdict.allowed:
             return {"verdict": verdict}
         logger.info("guard blocked a question", extra={"category": verdict.category})
