@@ -100,6 +100,10 @@ class DateRange:
         if self.start >= self.end:
             _fail(f"Date range start {self.start} must be before end {self.end}.")
 
+    def describe(self) -> str:
+        """The first and last day, both included, the way people say it."""
+        return f"{self.start} to {self.end - timedelta(days=1)}"
+
 
 def _quarter_start(day: date) -> date:
     return date(day.year, 3 * ((day.month - 1) // 3) + 1, 1)

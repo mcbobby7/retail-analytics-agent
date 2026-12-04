@@ -21,7 +21,7 @@ Errors are sorted into what happens next:
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
 
@@ -62,6 +62,8 @@ class ToolOutcome:
     error_for_model: str = ""
     # What the person sees when we can't go on.
     user_message: str = ""
+    # The dates the numbers cover, like "2026-07-01 to 2026-09-30". Empty if there's no window.
+    period: str = ""
 
     @property
     def ok(self) -> bool:
@@ -78,6 +80,8 @@ class ToolOutcome:
         result = self.result
         shown = result.as_dicts()[:MAX_ROWS_FOR_MODEL]
         lines = [f"[{self.tool}] {result.row_count} row(s), columns: {', '.join(result.columns)}"]
+        if self.period:
+            lines.append(f"dates covered: {self.period}")
         lines += [json.dumps(row, default=str) for row in shown]
         hidden = result.row_count - len(shown)
         if hidden > 0:
@@ -184,10 +188,13 @@ class AnalyticsTools:
                 else MetricsQueryInput.model_validate(arguments)
             )
             parsed = self._reveal_pseudonyms(parsed, vault)
-            query = self._compiler.compile(parsed.to_spec(), user=user, today=self._today())
+            spec = parsed.to_spec()
+            today = self._today()
+            query = self._compiler.compile(spec, user=user, today=today)
         except Exception as error:
             return _outcome_for_error(tool, error)
-        return self._run(tool, query, vault)
+        dates = spec.time.resolve(today) if spec.time else None
+        return replace(self._run(tool, query, vault), period=dates.describe() if dates else "")
 
     def _reveal_pseudonyms(
         self, arguments: MetricsQueryInput, vault: PseudonymVault

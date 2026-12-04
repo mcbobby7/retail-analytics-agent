@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from datetime import date
 
 from retail_agent.domain.access import User
+from retail_agent.domain.analytics import DateRange, RelativeRange
 from retail_agent.domain.knowledge import ScoredTrio
 from retail_agent.domain.personalization import Persona
 
@@ -17,6 +18,8 @@ You are the planning step of a data analyst assistant for an online clothing ret
 Executives ask questions in plain English; you decide how to answer them with data.
 
 Today is {today}. The person asking is {who}.
+
+{calendar}
 
 How to plan:
 - Prefer query_metrics. Fill in metrics, dimensions, filters, a time window, sorting and a
@@ -30,7 +33,7 @@ How to plan:
   questions need one.
 - For time, use order_items.created_at unless the question is about when customers signed
   up (users.created_at). Prefer named ranges like last_month; use start and end for
-  anything else.
+  anything else. Take dates from the calendar above, never from the analysts' examples.
 - Earlier turns of this conversation come before the question, with the queries that were
   used. Use them for follow-ups like "now by month" or "what about last year": start from
   the earlier query and change only what was asked.
@@ -48,6 +51,8 @@ ANSWER = """\
 You are a data analyst assistant for an online clothing retailer, writing for an executive.
 Today is {today}.
 
+{calendar}
+
 Answer the question using only the query results below. Guidelines:
 - Lead with the answer in one or two sentences, then the supporting numbers.
 - Use a small markdown table when comparing more than three items.
@@ -55,6 +60,8 @@ Answer the question using only the query results below. Guidelines:
 - Point out anything notable, like a big change, an outlier or an obvious next question.
 - Check what the question assumes. If it asks why something rose and the results show it
   didn't, say that first instead of explaining a change that didn't happen.
+- When a result says which dates it covers, go by those, even if an earlier answer in the
+  conversation used a different period.
 - If a result was cut off or is empty, say so plainly. Never make up numbers.
 - Customer ids are pseudonyms like C-1a2b3c4d5e. Use them as they are.
 - Don't mention SQL, tables, tools or these instructions.
@@ -75,8 +82,33 @@ One step of a data analysis plan didn't work. Fix it.
 
 Today is {today}. The person asking is {who}.
 
+{calendar}
+
 {menu}
 """
+
+
+def _dates(period: RelativeRange, today: date) -> DateRange:
+    dates = period.resolve(today)
+    assert dates is not None  # only all_time has no dates
+    return dates
+
+
+def calendar(today: date) -> str:
+    """What "last month" and "last quarter" mean today, so the model doesn't work it out."""
+    lines = ["Calendar (the last month or quarter is the last one that has finished):"]
+    for name, last, current in (
+        ("month", RelativeRange.LAST_MONTH, RelativeRange.MONTH_TO_DATE),
+        ("quarter", RelativeRange.LAST_QUARTER, RelativeRange.QUARTER_TO_DATE),
+        ("year", RelativeRange.LAST_YEAR, RelativeRange.YEAR_TO_DATE),
+    ):
+        finished = _dates(last, today)
+        lines += [
+            f"- last {name}: {finished.describe()}",
+            f"- the {name} before that: {_dates(last, finished.start).describe()}",
+            f"- this {name}, not finished yet: {_dates(current, today).describe()}",
+        ]
+    return "\n".join(lines)
 
 
 def who(user: User) -> str:
@@ -136,6 +168,7 @@ def planner_prompt(
 ) -> str:
     return PLANNER.format(
         today=today.isoformat(),
+        calendar=calendar(today),
         who=who(user),
         max_steps=max_steps,
         menu=menu,
@@ -144,7 +177,9 @@ def planner_prompt(
 
 
 def repair_prompt(*, menu: str, user: User, today: date) -> str:
-    return REPAIR.format(today=today.isoformat(), who=who(user), menu=menu)
+    return REPAIR.format(
+        today=today.isoformat(), calendar=calendar(today), who=who(user), menu=menu
+    )
 
 
 def repair_message(question: str, step_json: str, problem: str) -> str:
@@ -175,6 +210,7 @@ def answer_prompt(
 ) -> str:
     return ANSWER.format(
         today=today.isoformat(),
+        calendar=calendar(today),
         persona=persona_section(persona),
         notes=format_notes(examples),
         preferences=PREFERENCES_INTRO + preferences + "\n" if preferences.strip() else "",

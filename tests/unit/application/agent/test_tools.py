@@ -46,6 +46,23 @@ def test_query_metrics_compiles_runs_and_returns_the_result() -> None:
     assert '"category": "Jeans"' in outcome.for_model()
 
 
+def test_the_model_is_told_which_dates_a_result_covers() -> None:
+    query: dict[str, object] = {
+        "metrics": ["revenue"],
+        "time": {"dimension": "order_items.created_at", "range": "last_quarter"},
+    }
+
+    outcome = tools()[0].query_metrics(query, user=SAM, vault=PseudonymVault())
+
+    assert "dates covered: 2026-07-01 to 2026-09-30" in outcome.for_model()
+
+
+def test_no_dates_are_mentioned_without_a_time_window() -> None:
+    outcome = tools()[0].query_metrics({"metrics": ["revenue"]}, user=SAM, vault=PseudonymVault())
+
+    assert "dates covered" not in outcome.for_model()
+
+
 def test_a_named_time_range_is_resolved() -> None:
     t, runner = tools()
 
