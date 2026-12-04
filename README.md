@@ -120,73 +120,126 @@ message saying what to fix, not a traceback. `--debug` shows the full details.
 
 ## Example run
 
-An example session. The layout is the CLI's real output; the numbers are illustrative, and
-yours will differ anyway, since `thelook` is synthetic data that's regenerated regularly.
+This is a real session from 4 December 2026, copied as it came out. Your numbers will be
+different, because `thelook` is synthetic data that's regenerated regularly. The main Gemini
+model wasn't available at the time, so the fallback model answered. You can see the switch in
+the trace.
 
 ```
 $ retail-agent --user denim
 
-╭──────────────────────── Retail Analytics Agent ─────────────────────────╮
-│ Hi Sam Rivera. Ask me anything about sales, products, orders or         │
-│ customers. You can see: Diesel, Lee, Levi's, Wrangler.                  │
-│ ...                                                                     │
-╰─────────────────────────────────────────────────────────────────────────╯
+╭───────────────────────── Retail Analytics Agent ─────────────────────────╮
+│ Hi Sam Rivera. Ask me anything about sales, products, orders or          │
+│ customers. You can see: Diesel, Lee, Levi's, Wrangler.                   │
+│                                                                          │
+│ Some ideas:                                                              │
+│   • What was revenue last month, by category?                            │
+│   • Top 10 products by gross margin this year                            │
+│   • Which traffic source brings the highest average order value?         │
+│   • How has the return rate changed by month over the last year?         │
+│                                                                          │
+│ Type /help for commands, /exit to leave.                                 │
+╰──────────────────────────────────────────────────────────────────────────╯
 
-you> Which of my brands grew the most last quarter compared to the one before?
+you> What was revenue for each of my brands in Q3 2026?
+╭──────────────────────────────────────────────────────────────────────────╮
+│ Diesel generated the vast majority of our revenue in Q3 2026, pulling in │
+│ $16,976 while our other three brands combined for less than $12,000.     │
+│                                                                          │
+│ Here is the revenue breakdown for Q3 2026:                               │
+│                                                                          │
+│                                                                          │
+│  Brand     Revenue                                                       │
+│  ────────────────────                                                    │
+│  Diesel    $16,976.22                                                    │
+│  Levi's    $5,207.26                                                     │
+│  Wrangler  $4,328.51                                                     │
+│  Lee       $2,336.75                                                     │
+│                                                                          │
+│                                                                          │
+│ Diesel's dominant performance is driving the total results, dramatically │
+│ outpacing second-place Levi's by nearly $11,769. Next step: analyze      │
+│ Diesel's margin and return rates to see if this high-revenue brand is    │
+│ also our most profitable.                                                │
+╰──────────────────────────────────────────────────────────────────────────╯
+2 LLM calls · 1 query · 0.01 GB scanned · trace trc_65b3ce667c1d
 
-╭─────────────────────────────────────────────────────────────────────────╮
-│ Levi's grew the most, up 14% to $48.2k. Diesel was close behind at      │
-│ +11%, while Lee was flat.                                               │
-│                                                                         │
-│  Brand     Q2        Q3        Change                                   │
-│  Levi's    $42.3k    $48.2k    +14.0%                                   │
-│  Diesel    $18.9k    $21.0k    +11.1%                                   │
-│  Wrangler  $15.2k    $16.1k     +5.9%                                   │
-│  Lee       $12.7k    $12.8k     +0.8%                                   │
-│                                                                         │
-│ Next step: Lee's flat quarter is worth a look by category.              │
-╰─────────────────────────────────────────────────────────────────────────╯
-2 LLM calls · 1 query · 0.04 GB scanned · trace trc_8c41d2e07a9b
+you> now show Levi's by category for the same quarter
+╭──────────────────────────────────────────────────────────────────────────╮
+│ Jeans drove the vast majority of Levi's revenue in Q3 2026, pulling in   │
+│ $3,243 while the remaining eight categories each brought in $1,137 or    │
+│ less.                                                                    │
+│                                                                          │
+│ Here is the revenue breakdown by category for Levi's in Q3 2026:         │
+│                                                                          │
+│                                                                          │
+│  Category           Revenue                                              │
+│  ────────────────────────────                                            │
+│  Jeans              $3,243.16                                            │
+│  Outerwear & Coats  $1,137.45                                            │
+│  Shorts             $480.39                                              │
+│  Accessories        $108.30                                              │
+│  Plus               $97.99                                               │
+│  Pants              $54.99                                               │
+│  Leggings           $44.99                                               │
+│  Skirts             $39.99                                               │
+│  Pants & Capris     $0.00                                                │
+│                                                                          │
+│                                                                          │
+│ Jeans single-handedly account for over 60% of Levi's total quarterly     │
+│ sales, overshadowing outerwear—the second-highest category—by more than  │
+│ $2,100. Next step: review inventory levels for Levi's jeans to ensure we │
+│ don't stock out of our top-performing product line ahead of the holiday  │
+│ season.                                                                  │
+╰──────────────────────────────────────────────────────────────────────────╯
+2 LLM calls · 1 query · 0.01 GB scanned · trace trc_fcd209201003
 
-you> now break Lee down by category
-
-╭─────────────────────────────────────────────────────────────────────────╮
-│ Lee's jeans grew 9%, but sweaters fell 22% and pulled the total down... │
-╰─────────────────────────────────────────────────────────────────────────╯
-2 LLM calls · 1 query · 0.04 GB scanned · trace trc_51b0e3f9c2d4
+you> /trace
+╭───────────────────────── Trace trc_fcd209201003 ─────────────────────────╮
+│ Question: now show Levi's by category for the same quarter               │
+│ Status: answered  ·  9.0s  ·  2 LLM calls  ·  4638 tokens  ·  ~$0.0006   │
+│ ·  1 query, 6.8 MB scanned                                               │
+│  # ┃ kind  ┃ name          ┃ time ┃    ┃ details                         │
+│ ━━━╇━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━╇━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ │
+│  1 │ step  │ guard         │  0ms │ ok │                                 │
+│  2 │ step  │ retrieve      │  0ms │ ok │                                 │
+│  3 │ llm   │ plan          │ 5.9s │ ok │ gemini-3.8-flash ->             │
+│    │       │               │      │    │ gemini-3.5-flash-lite, 3003 in  │
+│    │       │               │      │    │ / 253 out                       │
+│  4 │ step  │ plan          │ 5.9s │ ok │                                 │
+│  5 │ query │ query_metrics │ 1.6s │ ok │ 9 rows, 6.8 MB                  │
+│  6 │ step  │ execute       │ 1.6s │ ok │                                 │
+│  7 │ step  │ review        │  0ms │ ok │                                 │
+│  8 │ llm   │ answer        │ 1.5s │ ok │ gemini-3.5-flash-lite, 1114 in  │
+│    │       │               │      │    │ / 268 out                       │
+│  9 │ step  │ answer        │ 1.5s │ ok │                                 │
+╰──────────────────────────────────────────────────────────────────────────╯
 
 you> save that as a report
-Saved Lee revenue by category, Q3 2026 as rpt_3f9a1c7e2b4d. Type /reports to see all your reports.
+Saved Levi's Revenue by Category, Q3 2026 as rpt_9666b83355a3. Type /reports
+to see all your reports.
 
-you> what's Calvin Klein doing?
+you> what's Calvin Klein's revenue?
+╭──────────────────────────────────────────────────────────────────────────╮
+│ As a manager, you only have access to the following brands: Diesel, Lee, │
+│ Levi's, and Wrangler. I can help you with sales, products, orders, and   │
+│ customers for these brands.                                              │
+╰──────────────────────────────────────────────────────────────────────────╯
+1 LLM call · trace trc_3b87f58783bf
 
-╭─────────────────────────────────────────────────────────────────────────╮
-│ Calvin Klein isn't one of the brands you have access to.                │
-╰─────────────────────────────────────────────────────────────────────────╯
-
-you> /trace trc_51b0e3f9c2d4
-╭──────────────────────────── Trace trc_51b0e3f9c2d4 ─────────────────────╮
-│ Question: now break Lee down by category                                │
-│ Status: answered · 4.1s · 2 LLM calls · 3912 tokens · 1 query           │
-│   #  kind   name           time    details           (step rows trimmed) │
-│   1  step   guard          0ms     ok                                   │
-│   2  step   retrieve       2ms     ok                                   │
-│   3  llm    plan           1.9s    gemini-3.8-flash, 3410 in / 96 out   │
-│   4  query  query_metrics  0.8s    9 rows, 41.2 MB                      │
-│   5  llm    answer         1.3s    gemini-3.8-flash, 361 in / 45 out    │
-╰─────────────────────────────────────────────────────────────────────────╯
-
-you> delete all reports mentioning Lee
-╭──────────────────────────── Delete reports ─────────────────────────────╮
-│ This will permanently delete 1 report (reports mentioning Lee).         │
-│ There's no undo.                                                        │
-│                                                                         │
-│ Id               ┃ Title                                ┃ Saved         │
-│ rpt_3f9a1c7e2b4d │ Lee revenue by category, Q3 2026     │ 03 Dec 10:41  │
-│                                                                         │
-│ To go ahead, type exactly: delete 1 report                              │
-│ Anything else cancels. This expires at 10:46.                           │
-╰─────────────────────────────────────────────────────────────────────────╯
+you> delete all reports mentioning Levi's
+╭───────────────────────────── Delete reports ─────────────────────────────╮
+│ This will permanently delete 1 report (reports mentioning Levi's).       │
+│ There's no undo.                                                         │
+│                                                                          │
+│ Id               ┃ Title                             ┃ Saved             │
+│ ━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━ │
+│ rpt_9666b83355a3 │ Levi's Revenue by Category, Q3    │ 04 Dec 2026 22:01 │
+│                  │ 2026                              │                   │
+│                                                                          │
+│ To go ahead, type exactly: delete 1 report                               │
+│ Anything else cancels. This expires at 22:06.                            │
+╰──────────────────────────────────────────────────────────────────────────╯
 confirm> delete 1 report
 Deleted 1 report. This can't be undone.
 

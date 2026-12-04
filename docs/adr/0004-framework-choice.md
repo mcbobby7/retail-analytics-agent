@@ -59,7 +59,7 @@ Use **LangGraph** for the workflow, and keep it at arm's length:
 
 ## Experience level
 
-> **To fill in by the author:** your honest experience with LangGraph (and LangChain, if
-> relevant): how long you've used it, on what kind of projects, and anything you had to
-> learn for this one. Reviewers asked for this specifically, so a sentence or two in your
-> own words is better than a polished paragraph.
+I've used LangGraph for between two and three years, at work. I've built multi-agent systems
+with it on Azure OpenAI, with separate agents for planning, retrieval and execution. Before
+that I used LangGraph and LangChain in a FastAPI service that reads people's writing and gives
+them feedback.
