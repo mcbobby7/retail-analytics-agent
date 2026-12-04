@@ -18,6 +18,19 @@ def test_last_quarter_is_the_last_finished_one() -> None:
     assert "- this quarter, not finished yet: 2026-10-01 to 2026-12-04" in text
 
 
+def test_an_unfinished_month_has_matching_days_to_compare_with() -> None:
+    text = prompts.calendar(DECEMBER)
+
+    assert "- this month, not finished yet: 2026-12-01 to 2026-12-04" in text
+    assert "- the same number of days into last month: 2026-11-01 to 2026-11-04" in text
+
+
+def test_matching_days_stop_at_the_end_of_a_shorter_month() -> None:
+    text = prompts.calendar(date(2026, 3, 31))
+
+    assert "- the same number of days into last month: 2026-02-01 to 2026-02-28" in text
+
+
 def test_the_calendar_crosses_into_the_previous_year() -> None:
     text = prompts.calendar(date(2027, 1, 1))
 

@@ -104,6 +104,10 @@ class DateRange:
         """The first and last day, both included, the way people say it."""
         return f"{self.start} to {self.end - timedelta(days=1)}"
 
+    def first_days(self, count: int) -> "DateRange":
+        """The first ``count`` days, or the whole range if it's shorter than that."""
+        return DateRange(self.start, min(self.start + timedelta(days=count), self.end))
+
 
 def _quarter_start(day: date) -> date:
     return date(day.year, 3 * ((day.month - 1) // 3) + 1, 1)

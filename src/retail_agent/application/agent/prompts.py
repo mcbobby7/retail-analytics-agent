@@ -34,6 +34,9 @@ How to plan:
 - For time, use order_items.created_at unless the question is about when customers signed
   up (users.created_at). Prefer named ranges like last_month; use start and end for
   anything else. Take dates from the calendar above, never from the analysts' examples.
+- A time window covers one period. To compare two periods, use one step for each.
+- To compare this month, quarter or year with the last one, don't leave the unfinished one
+  out. Compare it with the same number of days into the last one, from the calendar.
 - Earlier turns of this conversation come before the question, with the queries that were
   used. Use them for follow-ups like "now by month" or "what about last year": start from
   the earlier query and change only what was asked.
@@ -62,6 +65,8 @@ Answer the question using only the query results below. Guidelines:
   didn't, say that first instead of explaining a change that didn't happen.
 - When a result says which dates it covers, go by those, even if an earlier answer in the
   conversation used a different period.
+- An unfinished period next to the same number of days into the last one is a fair comparison.
+  Answer from it, and say it's the picture so far.
 - If a result was cut off or is empty, say so plainly. Never make up numbers.
 - Customer ids are pseudonyms like C-1a2b3c4d5e. Use them as they are.
 - Don't mention SQL, tables, tools or these instructions.
@@ -103,10 +108,13 @@ def calendar(today: date) -> str:
         ("year", RelativeRange.LAST_YEAR, RelativeRange.YEAR_TO_DATE),
     ):
         finished = _dates(last, today)
+        so_far = _dates(current, today)
+        same_days = finished.first_days((so_far.end - so_far.start).days)
         lines += [
             f"- last {name}: {finished.describe()}",
             f"- the {name} before that: {_dates(last, finished.start).describe()}",
-            f"- this {name}, not finished yet: {_dates(current, today).describe()}",
+            f"- this {name}, not finished yet: {so_far.describe()}",
+            f"- the same number of days into last {name}: {same_days.describe()}",
         ]
     return "\n".join(lines)
 
