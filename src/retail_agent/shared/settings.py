@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     # --- BigQuery ---
     # None means "use the project from Application Default Credentials".
     google_cloud_project: str | None = None
+    # Path to a service account key file. None means the gcloud login.
+    google_application_credentials: Path | None = None
     bq_dataset: str = "bigquery-public-data.thelook_ecommerce"
     bq_max_bytes_billed: int = Field(default=ONE_GIB, gt=0)
     bq_timeout_seconds: float = Field(default=60.0, gt=0)
@@ -65,6 +67,12 @@ class Settings(BaseSettings):
     database_path: Path = Path("data/agent.db")
     config_dir: Path = Path("config")
     log_level: LogLevel = "INFO"
+
+    @field_validator("google_cloud_project", "google_application_credentials", mode="before")
+    @classmethod
+    def _blank_means_not_set(cls, value: object) -> object:
+        # .env.example has GOOGLE_CLOUD_PROJECT= with nothing after it.
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("log_level", mode="before")
     @classmethod

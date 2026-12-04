@@ -64,7 +64,8 @@ question here scans a few hundred MB at most. The agent refuses anything over 1 
    ```
 
 More detail in the [BigQuery client library docs](https://cloud.google.com/bigquery/docs/reference/libraries#client-libraries-install-python).
-A service account key works too: point `GOOGLE_APPLICATION_CREDENTIALS` at the JSON file.
+A service account key works too: set `GOOGLE_APPLICATION_CREDENTIALS` in `.env` to the path of
+the JSON file.
 
 ### 4. Configure
 

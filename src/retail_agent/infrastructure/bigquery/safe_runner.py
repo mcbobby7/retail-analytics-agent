@@ -18,6 +18,7 @@ reuse its client. On top of it this adds:
 
 import base64
 import logging
+import os
 from collections.abc import Iterable
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -76,6 +77,22 @@ def _plain(value: object) -> CellValue:
     return str(value)
 
 
+def _use_key_file(settings: Settings) -> None:
+    """Google's library only looks for the key file in the environment, not in .env."""
+    if settings.google_application_credentials is None:
+        return
+    path = settings.google_application_credentials.expanduser()
+    if not path.is_file():
+        raise ConfigurationError(
+            f"GOOGLE_APPLICATION_CREDENTIALS points to a missing file: {path}",
+            user_message=(
+                f"GOOGLE_APPLICATION_CREDENTIALS points to {path}, but there's no file there. "
+                "Fix the path, or remove it to use your gcloud login."
+            ),
+        )
+    os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(path)
+
+
 def connect_bigquery(settings: Settings) -> BigQueryRunner:
     """Create the provided client, turning missing credentials into a clear setup error."""
     project = settings.google_cloud_project
@@ -89,6 +106,7 @@ def connect_bigquery(settings: Settings) -> BigQueryRunner:
                 "Put your own project ID there, or leave it empty to use the gcloud default."
             ),
         )
+    _use_key_file(settings)
     try:
         return BigQueryRunner(
             project_id=settings.google_cloud_project, dataset_id=settings.bq_dataset

@@ -1,8 +1,10 @@
 """SafeQueryRunner against a fake BigQuery client, so no credentials are needed."""
 
+import os
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,6 +13,7 @@ from google.cloud import bigquery
 
 from retail_agent.domain.analytics import QueryParameter, SqlQuery
 from retail_agent.domain.analytics.sql import QueryResult
+from retail_agent.infrastructure.bigquery import safe_runner
 from retail_agent.infrastructure.bigquery.safe_runner import (
     SafeQueryRunner,
     connect_bigquery,
@@ -254,3 +257,48 @@ def test_placeholder_project_id_is_a_setup_error_not_a_bigquery_one() -> None:
 
     assert "your-gcp-project-id" in caught.value.user_message
     assert ".env" in caught.value.user_message
+
+
+KEY_FILE = "GOOGLE_APPLICATION_CREDENTIALS"
+
+
+def test_the_key_file_in_dotenv_reaches_googles_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(KEY_FILE, "")  # so it's put back afterwards
+    monkeypatch.delenv(KEY_FILE)
+    key = tmp_path / "key.json"
+    key.write_text("{}")
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(f"{KEY_FILE}={key}\n")
+    seen: list[str | None] = []
+    monkeypatch.setattr(
+        safe_runner, "BigQueryRunner", lambda **_: seen.append(os.environ.get(KEY_FILE))
+    )
+
+    connect_bigquery(Settings(_env_file=dotenv))
+
+    assert seen == [str(key)]
+
+
+def test_a_missing_key_file_says_so(tmp_path: Path) -> None:
+    missing = tmp_path / "nope.json"
+
+    with pytest.raises(ConfigurationError) as caught:
+        connect_bigquery(Settings(_env_file=None, google_application_credentials=missing))
+
+    assert str(missing) in caught.value.user_message
+
+
+def test_blank_google_settings_count_as_not_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+    monkeypatch.delenv(KEY_FILE, raising=False)
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(f"GOOGLE_CLOUD_PROJECT=\n{KEY_FILE}=\n")
+
+    settings = Settings(_env_file=dotenv)
+
+    assert settings.google_cloud_project is None
+    assert settings.google_application_credentials is None
